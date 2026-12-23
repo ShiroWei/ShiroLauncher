@@ -1,0 +1,8 @@
+#pragma once
+
+#define IDD_SETTINGS 201
+#define IDC_THEME 1001
+#define IDC_HIDE_ON_BLUR 1002
+#define IDC_CLEAR_ON_HIDE 1003
+#define IDC_SHOW_ICONS 1004
+#define IDC_THEMES_FOLDER 1005

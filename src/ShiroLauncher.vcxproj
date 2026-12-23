@@ -37,7 +37,15 @@
       <AdditionalDependencies>Comctl32.lib;Dwmapi.lib;Shell32.lib;Ole32.lib;Imm32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
-  <ItemGroup><ClCompile Include="main.cpp" /><ClCompile Include="WindowsApps.cpp" /><ClInclude Include="WindowsApps.h" /></ItemGroup>
-  <ItemGroup><Manifest Include="app.manifest" /></ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="Settings.cpp" />
+    <ClCompile Include="WindowsApps.cpp" />
+    <ClInclude Include="Settings.h" />
+    <ClInclude Include="WindowsApps.h" />
+    <ClInclude Include="resource.h" />
+    <Manifest Include="app.manifest" />
+    <ResourceCompile Include="ShiroLauncher.rc" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

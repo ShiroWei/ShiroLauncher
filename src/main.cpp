@@ -12,40 +12,17 @@
 #include <thread>
 
 #include "WindowsApps.h"
+#include "Settings.h"
 
 namespace
 {
 constexpr int hotkeyId = 1;
 constexpr UINT indexReady = WM_APP + 1;
 constexpr int closeButtonId = 101;
-
-struct Palette
-{
-    COLORREF background;
-    COLORREF input;
-    COLORREF line;
-    COLORREF text;
-    COLORREF secondary;
-    COLORREF selection;
-    COLORREF selectedText;
-    COLORREF accent;
-};
-
-Palette LauncherPalette()
-{
-    HIGHCONTRASTW highContrast{ sizeof(highContrast) };
-    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
-        (highContrast.dwFlags & HCF_HIGHCONTRASTON))
-    {
-        const auto background = GetSysColor(COLOR_WINDOW);
-        const auto text = GetSysColor(COLOR_WINDOWTEXT);
-        const auto highlight = GetSysColor(COLOR_HIGHLIGHT);
-        return { background, background, text, text, text, highlight,
-            GetSysColor(COLOR_HIGHLIGHTTEXT), highlight };
-    }
-    return { RGB(248, 249, 252), RGB(255, 255, 255), RGB(218, 225, 237),
-        RGB(25, 36, 57), RGB(78, 93, 118), RGB(228, 237, 255), RGB(22, 52, 111), RGB(54, 104, 221) };
-}
+constexpr int settingsButtonId = 102;
+constexpr UINT hideOnBlur = WM_APP + 2;
+constexpr UINT iconsReady = WM_APP + 3;
+constexpr UINT shellIconListReady = WM_APP + 4;
 
 using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)>;
 using Brush = std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)>;
@@ -93,7 +70,7 @@ public:
 
         return CreateWindowExW(WS_EX_TOOLWINDOW, windowClass.lpszClassName,
             L"ShiroLauncher", WS_POPUP | WS_THICKFRAME | WS_SYSMENU,
-            0, 0, 640, 400, nullptr, nullptr, instance, this) != nullptr;
+            0, 0, 640, 84, nullptr, nullptr, instance, this) != nullptr;
     }
 
     bool RegisterShortcut() const
@@ -145,6 +122,11 @@ private:
             self.composing_ = false;
         if (message == WM_KEYDOWN && !self.composing_ && !self.IsComposing())
         {
+            if (wparam == VK_OEM_COMMA && (GetKeyState(VK_CONTROL) & 0x8000))
+            {
+                self.OpenSettings();
+                return 0;
+            }
             switch (wparam)
             {
             case VK_ESCAPE:
@@ -174,7 +156,8 @@ private:
     {
         wchar_t query[257]{};
         GetWindowTextW(edit_, query, static_cast<int>(std::size(query)));
-        matches_ = SearchWindowsApps(apps_, query);
+        expanded_ = std::wstring_view(query).find_first_not_of(L" \t\u3000") != std::wstring_view::npos;
+        matches_ = expanded_ ? SearchWindowsApps(apps_, query) : std::vector<std::size_t>{};
         SendMessageW(results_, WM_SETREDRAW, FALSE, 0);
         ListView_DeleteAllItems(results_);
         for (std::size_t i = 0; i < matches_.size(); ++i)
@@ -191,7 +174,8 @@ private:
         FitResultColumn();
         InvalidateRect(results_, nullptr, TRUE);
         SetWindowTextW(empty_, indexComplete_ ? L"No apps found" : L"Finding apps…");
-        ShowWindow(empty_, matches_.empty() ? SW_SHOWNA : SW_HIDE);
+        ResizeToQuery();
+        ShowWindow(empty_, expanded_ && matches_.empty() ? SW_SHOWNA : SW_HIDE);
         ShowWindow(results_, matches_.empty() ? SW_HIDE : SW_SHOWNA);
     }
 
@@ -218,10 +202,65 @@ private:
         execution.hwnd = window_;
         execution.lpFile = apps_[matches_[selection]].shortcut.c_str();
         execution.nShow = SW_SHOWNORMAL;
-        if (ShellExecuteExW(&execution))
+        modal_ = true;
+        const BOOL launched = ShellExecuteExW(&execution);
+        if (launched)
             Hide();
         else
             MessageBoxW(window_, L"Windows could not open this shortcut.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        modal_ = false;
+    }
+
+    void OpenSettings()
+    {
+        if (modal_)
+            return;
+        modal_ = true;
+        if (EditLauncherSettings(window_, settings_))
+        {
+            ApplyPalette();
+            StartIcons();
+        }
+        modal_ = false;
+        if (GetForegroundWindow() == window_)
+            SetFocus(edit_);
+        else if (settings_.hideOnBlur)
+            Hide();
+    }
+
+    void StartIcons()
+    {
+        if (!settings_.showIcons || apps_.empty() || iconWorker_.joinable() || !appIcons_.empty())
+            return;
+        try
+        {
+            appIcons_.assign(apps_.size(), -1);
+            iconWorker_ = std::jthread([this](std::stop_token stop) {
+                const ComApartment apartment;
+                if (!apartment.Succeeded())
+                    return;
+                DWORD_PTR shellList = 0;
+                for (std::size_t i = 0; i < apps_.size() && !stop.stop_requested(); ++i)
+                {
+                    SHFILEINFOW info{};
+                    const auto list = SHGetFileInfoW(apps_[i].shortcut.c_str(), 0, &info, sizeof(info),
+                        SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
+                    if (!list)
+                        continue;
+                    if (!shellList)
+                    {
+                        shellList = list;
+                        PostMessageW(window_, shellIconListReady, list, 0);
+                    }
+                    PostMessageW(window_, iconsReady, i, info.iIcon);
+                }
+            });
+        }
+        catch (const std::exception&)
+        {
+            // The launcher remains usable when icon loading cannot start.
+            appIcons_.clear();
+        }
     }
 
     bool IsComposing() const
@@ -245,9 +284,11 @@ private:
             0, 0, 0, 0, window_, nullptr, nullptr, nullptr);
         close_ = CreateWindowExW(0, L"BUTTON", L"Close ShiroLauncher", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             0, 0, 0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(closeButtonId)), nullptr, nullptr);
-        empty_ = CreateWindowExW(0, L"STATIC", L"Finding apps…", WS_CHILD | WS_VISIBLE | SS_CENTER | SS_CENTERIMAGE,
+        settingsButton_ = CreateWindowExW(0, L"BUTTON", L"Settings (Ctrl+,)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+            0, 0, 0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(settingsButtonId)), nullptr, nullptr);
+        empty_ = CreateWindowExW(0, L"STATIC", L"Finding apps…", WS_CHILD | SS_CENTER | SS_CENTERIMAGE,
             0, 0, 0, 0, window_, nullptr, nullptr, nullptr);
-        if (!edit_ || !results_ || !close_ || !empty_)
+        if (!edit_ || !results_ || !close_ || !settingsButton_ || !empty_)
             return false;
         ListView_SetExtendedListViewStyle(results_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         SendMessageW(edit_, EM_SETLIMITTEXT, 256, 0);
@@ -268,11 +309,14 @@ private:
 
     void ApplyPalette()
     {
-        palette_ = LauncherPalette();
+        palette_ = LauncherPalette(settings_.theme);
         inputBrush_.reset(CreateSolidBrush(palette_.input));
         backgroundBrush_.reset(CreateSolidBrush(palette_.background));
-        ListView_SetBkColor(results_, palette_.background);
-        ListView_SetTextBkColor(results_, palette_.background);
+        resultsBrush_.reset(CreateSolidBrush(palette_.results));
+        const BOOL dark = palette_.dark;
+        DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        ListView_SetBkColor(results_, palette_.results);
+        ListView_SetTextBkColor(results_, palette_.results);
         ListView_SetTextColor(results_, palette_.text);
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
@@ -318,7 +362,8 @@ private:
         const int margin = Dip(18);
         const int listTop = Dip(82);
         const int listHeight = std::max(0L, client.bottom - listTop - Dip(44));
-        MoveWindow(edit_, Dip(56), Dip(28), std::max(0L, client.right - Dip(128)), Dip(30), TRUE);
+        MoveWindow(edit_, Dip(56), Dip(28), std::max(0L, client.right - Dip(161)), Dip(30), TRUE);
+        MoveWindow(settingsButton_, client.right - Dip(88), Dip(25), Dip(30), Dip(32), TRUE);
         MoveWindow(close_, client.right - Dip(54), Dip(25), Dip(30), Dip(32), TRUE);
         MoveWindow(results_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
         MoveWindow(empty_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
@@ -355,17 +400,20 @@ private:
         MoveToEx(dc, Dip(42), Dip(42), nullptr);
         LineTo(dc, Dip(48), Dip(48));
 
-        const int footerTop = client.bottom - Dip(41);
-        SetDCPenColor(dc, palette_.line);
-        MoveToEx(dc, Dip(18), footerTop, nullptr);
-        LineTo(dc, client.right - Dip(18), footerTop);
-        RECT footer{ Dip(26), footerTop, client.right - Dip(26), client.bottom };
-        if (font_)
-            SelectObject(dc, font_.get());
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, palette_.secondary);
-        DrawTextW(dc, L"↑ ↓  Select     Enter  Open     Esc  Hide", -1, &footer,
-            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        if (expanded_)
+        {
+            const int footerTop = client.bottom - Dip(41);
+            SetDCPenColor(dc, palette_.divider);
+            MoveToEx(dc, Dip(18), footerTop, nullptr);
+            LineTo(dc, client.right - Dip(18), footerTop);
+            RECT footer{ Dip(26), footerTop, client.right - Dip(26), client.bottom };
+            if (font_)
+                SelectObject(dc, font_.get());
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, palette_.footerText);
+            DrawTextW(dc, L"↑ ↓  Select     Enter  Open     Esc  Hide", -1, &footer,
+                DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
         RestoreDC(dc, saved);
         EndPaint(window_, &paint);
     }
@@ -393,7 +441,7 @@ private:
         GetClientRect(results_, &client);
         row.left = 0;
         row.right = client.right;
-        FillRect(dc, &row, BackgroundBrush());
+        FillRect(dc, &row, resultsBrush_ ? resultsBrush_.get() : BackgroundBrush());
 
         const int saved = SaveDC(dc);
         const bool selected = (ListView_GetItemState(results_, index, LVIS_SELECTED) & LVIS_SELECTED) != 0;
@@ -406,9 +454,22 @@ private:
         }
         row.left += Dip(13);
         row.right -= Dip(13);
+        const auto app = matches_[index];
+        if (settings_.showIcons)
+        {
+            const auto icon = shellIcons_ && appIcons_[app] >= 0
+                ? ImageList_GetIcon(shellIcons_, appIcons_[app], ILD_TRANSPARENT) : nullptr;
+            const HICON fallback = icon ? nullptr : LoadIconW(nullptr, IDI_APPLICATION);
+            const int size = Dip(20);
+            DrawIconEx(dc, row.left, (row.top + row.bottom - size) / 2,
+                icon ? icon : fallback, size, size, 0, nullptr, DI_NORMAL);
+            if (icon)
+                DestroyIcon(icon);
+            row.left += Dip(31);
+        }
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, selected ? palette_.selectedText : palette_.text);
-        const auto& name = apps_[matches_[index]].name;
+        const auto& name = apps_[app].name;
         DrawTextW(dc, name.c_str(), -1, &row, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         if (selected && GetFocus() == results_)
         {
@@ -419,27 +480,63 @@ private:
         return CDRF_SKIPDEFAULT;
     }
 
-    void DrawClose(const DRAWITEMSTRUCT& button) const
+    void DrawButton(const DRAWITEMSTRUCT& button) const
     {
         const HDC dc = button.hDC;
         const int saved = SaveDC(dc);
         const bool pressed = (button.itemState & ODS_SELECTED) != 0;
         SelectObject(dc, GetStockObject(DC_BRUSH));
-        SetDCBrushColor(dc, pressed ? palette_.selection : palette_.input);
+        SetDCBrushColor(dc, pressed ? palette_.buttonPressed : palette_.input);
         const auto& rect = button.rcItem;
         FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         SelectObject(dc, GetStockObject(DC_PEN));
-        SetDCPenColor(dc, pressed ? palette_.selectedText : palette_.secondary);
+        SetDCPenColor(dc, palette_.buttonText);
         const int x = (rect.left + rect.right) / 2;
         const int y = (rect.top + rect.bottom) / 2;
-        const int radius = Dip(5);
-        MoveToEx(dc, x - radius, y - radius, nullptr);
-        LineTo(dc, x + radius + 1, y + radius + 1);
-        MoveToEx(dc, x + radius, y - radius, nullptr);
-        LineTo(dc, x - radius - 1, y + radius + 1);
+        if (button.CtlID == settingsButtonId)
+        {
+            if (inputFont_)
+                SelectObject(dc, inputFont_.get());
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, palette_.buttonText);
+            RECT label = rect;
+            DrawTextW(dc, L"⚙", -1, &label, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+        }
+        else
+        {
+            const int radius = Dip(5);
+            MoveToEx(dc, x - radius, y - radius, nullptr);
+            LineTo(dc, x + radius + 1, y + radius + 1);
+            MoveToEx(dc, x + radius, y - radius, nullptr);
+            LineTo(dc, x - radius - 1, y + radius + 1);
+        }
         if (button.itemState & ODS_FOCUS)
             DrawFocusRect(dc, &rect);
         RestoreDC(dc, saved);
+    }
+
+    int PanelHeight() const
+    {
+        if (!expanded_)
+            return Dip(84);
+        const int rows = std::clamp(static_cast<int>(matches_.size()), 1, 8);
+        return Dip(130 + 34 * rows);
+    }
+
+    void ResizeToQuery()
+    {
+        RECT rect{};
+        GetWindowRect(window_, &rect);
+        MONITORINFO monitor{ sizeof(monitor) };
+        if (GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
+        {
+            const auto& area = monitor.rcWork;
+            const int height = std::min(PanelHeight(), static_cast<int>(area.bottom - area.top));
+            const int top = std::clamp(static_cast<int>(rect.top), static_cast<int>(area.top),
+                static_cast<int>(area.bottom) - height);
+            SetWindowPos(window_, nullptr, rect.left, top, rect.right - rect.left, height,
+                SWP_NOACTIVATE | SWP_NOZORDER);
+        }
     }
 
     void Show()
@@ -452,11 +549,14 @@ private:
             const auto& work = monitor.rcWork;
             SetWindowPos(window_, nullptr, work.left, work.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
             const int width = std::min(Dip(640), static_cast<int>(work.right - work.left));
-            const int height = std::min(Dip(400), static_cast<int>(work.bottom - work.top));
+            const int height = std::min(PanelHeight(), static_cast<int>(work.bottom - work.top));
             SetWindowPos(window_, nullptr, work.left + (work.right - work.left - width) / 2,
-                work.top + (work.bottom - work.top - height) / 4, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+                work.top + (work.bottom - work.top - std::min(height, Dip(84))) / 4,
+                width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+            ResizeToQuery();
         }
-        ShowWindow(window_, SW_SHOW);
+        SetWindowPos(window_, nullptr, 0, 0, 0, 0,
+            SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
         SetForegroundWindow(window_);
         if (GetForegroundWindow() == window_)
             SetFocus(edit_);
@@ -464,7 +564,12 @@ private:
 
     void Hide()
     {
-        ShowWindow(window_, SW_HIDE);
+        if (IsWindowVisible(window_))
+        {
+            ShowWindow(window_, SW_HIDE);
+            if (settings_.clearOnHide)
+                SetWindowTextW(edit_, L"");
+        }
     }
 
     LRESULT HandleMessage(UINT message, WPARAM wparam, LPARAM lparam)
@@ -505,14 +610,14 @@ private:
         {
             const auto dc = reinterpret_cast<HDC>(wparam);
             const bool input = message == WM_CTLCOLOREDIT;
-            SetTextColor(dc, input ? palette_.text : palette_.secondary);
+            SetTextColor(dc, input ? palette_.searchText : palette_.emptyText);
             SetBkColor(dc, input ? palette_.input : palette_.background);
             return reinterpret_cast<LRESULT>(input && inputBrush_ ? inputBrush_.get() : BackgroundBrush());
         }
         case WM_DRAWITEM:
-            if (wparam == closeButtonId)
+            if (wparam == closeButtonId || wparam == settingsButtonId)
             {
-                DrawClose(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam));
+                DrawButton(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam));
                 return TRUE;
             }
             break;
@@ -530,8 +635,19 @@ private:
         case WM_ACTIVATE:
             if (LOWORD(wparam) != WA_INACTIVE)
                 SetFocus(edit_);
+            else if (settings_.hideOnBlur && !modal_)
+                PostMessageW(window_, hideOnBlur, 0, 0);
+            return 0;
+        case hideOnBlur:
+            if (settings_.hideOnBlur && !modal_ && GetForegroundWindow() != window_)
+                Hide();
             return 0;
         case WM_COMMAND:
+            if (LOWORD(wparam) == settingsButtonId && reinterpret_cast<HWND>(lparam) == settingsButton_)
+            {
+                OpenSettings();
+                return 0;
+            }
             if (LOWORD(wparam) == closeButtonId && reinterpret_cast<HWND>(lparam) == close_)
             {
                 DestroyWindow(window_);
@@ -558,9 +674,26 @@ private:
             apps_.swap(pendingApps_);
             indexComplete_ = true;
             UpdateResults();
+            StartIcons();
             return 0;
+        case shellIconListReady:
+            shellIcons_ = reinterpret_cast<HIMAGELIST>(wparam);
+            return 0;
+        case iconsReady:
+        {
+            if (wparam >= appIcons_.size())
+                return 0;
+            appIcons_[wparam] = static_cast<int>(lparam);
+            const auto item = std::ranges::find(matches_, wparam);
+            if (settings_.showIcons && item != matches_.end())
+            {
+                const int row = static_cast<int>(item - matches_.begin());
+                ListView_RedrawItems(results_, row, row);
+            }
+            return 0;
+        }
         case WM_HOTKEY:
-            if (wparam == hotkeyId)
+            if (wparam == hotkeyId && !modal_)
             {
                 if (IsWindowVisible(window_))
                     Hide();
@@ -569,6 +702,11 @@ private:
             }
             return 0;
         case WM_DESTROY:
+            if (iconWorker_.joinable())
+            {
+                iconWorker_.request_stop();
+                iconWorker_.join();
+            }
             if (indexer_.joinable())
             {
                 indexer_.request_stop();
@@ -593,19 +731,27 @@ private:
     HWND results_{};
     HWND empty_{};
     HWND close_{};
+    HWND settingsButton_{};
     Font font_{ nullptr, DeleteObject };
     Font inputFont_{ nullptr, DeleteObject };
     Brush backgroundBrush_{ nullptr, DeleteObject };
     Brush inputBrush_{ nullptr, DeleteObject };
+    Brush resultsBrush_{ nullptr, DeleteObject };
     ImageList rowHeight_{ nullptr, ImageList_Destroy };
-    Palette palette_ = LauncherPalette();
+    Settings settings_ = LoadSettings();
+    Palette palette_ = LauncherPalette(settings_.theme);
     int fontDpi_{};
     bool composing_{};
     bool indexComplete_{};
+    bool expanded_{};
+    bool modal_{};
     std::vector<WindowsApp> apps_;
     std::vector<WindowsApp> pendingApps_;
     std::vector<std::size_t> matches_;
     std::jthread indexer_;
+    std::vector<int> appIcons_;
+    HIMAGELIST shellIcons_{};
+    std::jthread iconWorker_;
 };
 }
 
