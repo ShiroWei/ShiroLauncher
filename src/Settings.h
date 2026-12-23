@@ -29,12 +29,15 @@ struct Palette
 
 struct Settings
 {
+    enum class Backdrop { Solid, Mica, Acrylic };
+
     std::wstring theme = L"Light";
     bool hideOnBlur = true;
     bool clearOnHide = true;
     bool showIcons = true;
     UINT hotkeyModifiers = MOD_ALT;
     UINT hotkeyKey = VK_SPACE;
+    Backdrop backdrop = Backdrop::Solid;
 };
 
 std::filesystem::path ThemesFolder();
