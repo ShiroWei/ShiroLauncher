@@ -16,7 +16,6 @@
 
 namespace
 {
-constexpr int hotkeyId = 1;
 constexpr UINT indexReady = WM_APP + 1;
 constexpr int closeButtonId = 101;
 constexpr int settingsButtonId = 102;
@@ -78,10 +77,13 @@ public:
             0, 0, 640, searchHeight, nullptr, nullptr, instance, this) != nullptr;
     }
 
-    bool RegisterShortcut() const
+    bool RegisterShortcut()
     {
-        return RegisterHotKey(window_, hotkeyId, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_SPACE) != FALSE;
+        return hotkeyRegistered_ = RegisterHotKey(window_, hotkeyId_, settings_.hotkeyModifiers | MOD_NOREPEAT,
+            settings_.hotkeyKey) != FALSE;
     }
+
+    void ShowSettingsForRecovery() { Show(); OpenSettings(); }
 
     void StartIndex()
     {
@@ -221,13 +223,39 @@ private:
         if (modal_)
             return;
         modal_ = true;
-        if (EditLauncherSettings(window_, settings_))
+        if (EditLauncherSettings(window_, settings_, [this](const Settings& updated) {
+                return ApplySettings(updated);
+            }))
         {
             ApplyPalette();
             StartIcons();
         }
         modal_ = false;
         PostMessageW(window_, settingsClosed, 0, 0);
+    }
+
+    const wchar_t* ApplySettings(const Settings& updated)
+    {
+        const bool changed = !hotkeyRegistered_ || updated.hotkeyModifiers != settings_.hotkeyModifiers ||
+            updated.hotkeyKey != settings_.hotkeyKey;
+        const int newId = hotkeyId_ == 1 ? 2 : 1;
+        if (changed && !RegisterHotKey(window_, newId, updated.hotkeyModifiers | MOD_NOREPEAT, updated.hotkeyKey))
+            return L"That shortcut could not be registered. Choose a different combination.";
+        if (!SaveSettings(updated))
+        {
+            if (changed)
+                UnregisterHotKey(window_, newId);
+            return L"Could not save settings in Local AppData.";
+        }
+        if (changed)
+        {
+            if (hotkeyRegistered_)
+                UnregisterHotKey(window_, hotkeyId_);
+            hotkeyId_ = newId;
+            hotkeyRegistered_ = true;
+        }
+        settings_ = updated;
+        return nullptr;
     }
 
     void StartIcons()
@@ -714,7 +742,7 @@ private:
             return 0;
         }
         case WM_HOTKEY:
-            if (wparam == hotkeyId && !modal_)
+            if (wparam == static_cast<WPARAM>(hotkeyId_) && !modal_)
             {
                 if (IsWindowVisible(window_))
                     Hide();
@@ -733,7 +761,7 @@ private:
                 indexer_.request_stop();
                 indexer_.join();
             }
-            UnregisterHotKey(window_, hotkeyId);
+            UnregisterHotKey(window_, hotkeyId_);
             PostQuitMessage(0);
             return 0;
         case WM_NCDESTROY:
@@ -761,6 +789,8 @@ private:
     Brush resultsBrush_{ nullptr, DeleteObject };
     ImageList rowHeight_{ nullptr, ImageList_Destroy };
     Settings settings_ = LoadSettings();
+    int hotkeyId_ = 1;
+    bool hotkeyRegistered_ = false;
     Palette palette_ = LauncherPalette(settings_.theme);
     int fontDpi_{};
     bool composing_{};
@@ -780,17 +810,17 @@ private:
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
     const ComApartment apartment;
-    INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES };
+    INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_HOTKEY_CLASS };
     if (!apartment.Succeeded() || !InitCommonControlsEx(&controls))
         return 1;
 
     LauncherWindow launcher;
-    if (!launcher.Create(instance) || !launcher.RegisterShortcut())
+    if (!launcher.Create(instance))
     {
-        MessageBoxW(nullptr, L"Unable to start ShiroLauncher or reserve Alt+Shift+Space.",
-            L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, L"Unable to create the launcher window.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
         return 1;
     }
+    const bool hotkeyRegistered = launcher.RegisterShortcut();
     try
     {
         launcher.StartIndex();
@@ -800,6 +830,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
         MessageBoxW(nullptr, L"Unable to start the application index.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
         return 1;
     }
+
+    if (!hotkeyRegistered)
+        launcher.ShowSettingsForRecovery();
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0)

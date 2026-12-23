@@ -1,7 +1,7 @@
 #include <windows.h>
 #include "resource.h"
 
-IDD_SETTINGS DIALOGEX 0, 0, 242, 151
+IDD_SETTINGS DIALOGEX 0, 0, 242, 194
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "ShiroLauncher Settings"
 FONT 9, "Segoe UI"
@@ -12,6 +12,9 @@ BEGIN
     AUTOCHECKBOX "Hide when focus leaves the launcher", IDC_HIDE_ON_BLUR, 12, 59, 218, 13, WS_TABSTOP
     AUTOCHECKBOX "Clear search when the launcher hides", IDC_CLEAR_ON_HIDE, 12, 78, 218, 13, WS_TABSTOP
     AUTOCHECKBOX "Show app icons", IDC_SHOW_ICONS, 12, 97, 218, 13, WS_TABSTOP
-    DEFPUSHBUTTON "Save", IDOK, 112, 124, 56, 16
-    PUSHBUTTON "Cancel", IDCANCEL, 174, 124, 56, 16
+    AUTOCHECKBOX "Start ShiroLauncher when I sign in", IDC_START_WITH_WINDOWS, 12, 116, 218, 13, WS_TABSTOP
+    LTEXT "&Hotkey", -1, 12, 142, 50, 10
+    CONTROL "", IDC_HOTKEY, "msctls_hotkey32", WS_TABSTOP | WS_BORDER, 72, 138, 158, 16
+    DEFPUSHBUTTON "Save", IDOK, 112, 167, 56, 16
+    PUSHBUTTON "Cancel", IDCANCEL, 174, 167, 56, 16
 END

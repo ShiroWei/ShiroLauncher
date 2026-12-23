@@ -3,6 +3,7 @@
 #include <shellapi.h>
 
 #include <shlobj.h>
+#include <commctrl.h>
 
 #include <algorithm>
 #include <fstream>
@@ -150,6 +151,14 @@ Settings LoadSettings()
     settings.hideOnBlur = GetPrivateProfileIntW(L"Launcher", L"HideOnBlur", 1, file.c_str()) != 0;
     settings.clearOnHide = GetPrivateProfileIntW(L"Launcher", L"ClearOnHide", 1, file.c_str()) != 0;
     settings.showIcons = GetPrivateProfileIntW(L"Launcher", L"ShowIcons", 1, file.c_str()) != 0;
+    const UINT modifiers = GetPrivateProfileIntW(L"Launcher", L"HotkeyModifiers", MOD_ALT, file.c_str());
+    const UINT key = GetPrivateProfileIntW(L"Launcher", L"HotkeyKey", VK_SPACE, file.c_str());
+    if (modifiers && !(modifiers & ~(MOD_ALT | MOD_CONTROL | MOD_SHIFT)) && key && key <= 0xFE &&
+        key != VK_SHIFT && key != VK_CONTROL && key != VK_MENU && key != VK_F12)
+    {
+        settings.hotkeyModifiers = modifiers;
+        settings.hotkeyKey = key;
+    }
     return settings;
 }
 
@@ -167,7 +176,9 @@ bool SaveSettings(const Settings& settings)
     const std::wstring content = L"\uFEFF[Launcher]\r\nTheme=" + settings.theme +
         L"\r\nHideOnBlur=" + (settings.hideOnBlur ? L"1" : L"0") +
         L"\r\nClearOnHide=" + (settings.clearOnHide ? L"1" : L"0") +
-        L"\r\nShowIcons=" + (settings.showIcons ? L"1" : L"0") + L"\r\n";
+        L"\r\nShowIcons=" + (settings.showIcons ? L"1" : L"0") +
+        L"\r\nHotkeyModifiers=" + std::to_wstring(settings.hotkeyModifiers) +
+        L"\r\nHotkeyKey=" + std::to_wstring(settings.hotkeyKey) + L"\r\n";
     std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
     stream.write(reinterpret_cast<const char*>(content.data()),
         static_cast<std::streamsize>(content.size() * sizeof(wchar_t)));
@@ -180,6 +191,35 @@ bool SaveSettings(const Settings& settings)
 
 namespace
 {
+constexpr wchar_t startupKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t startupName[] = L"ShiroLauncher";
+
+LSTATUS ReadStartup()
+{
+    DWORD size = 0;
+    const auto result = RegGetValueW(HKEY_CURRENT_USER, startupKey, startupName,
+        RRF_RT_ANY, nullptr, nullptr, &size);
+    return result;
+}
+
+bool SetStartup(bool enabled)
+{
+    if (!enabled)
+    {
+        const auto result = RegDeleteKeyValueW(HKEY_CURRENT_USER, startupKey, startupName);
+        return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
+    }
+
+    // The Run key supports command lines of up to 260 characters, including quotes.
+    wchar_t path[261]{};
+    const DWORD length = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    if (!length || length + 2 > 260)
+        return false;
+    const std::wstring command = L"\"" + std::wstring(path, length) + L"\"";
+    return RegSetKeyValueW(HKEY_CURRENT_USER, startupKey, startupName, REG_SZ,
+        command.c_str(), static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
 void FillThemes(HWND dialog, const std::wstring& current)
 {
     const HWND list = GetDlgItem(dialog, IDC_THEME);
@@ -205,16 +245,31 @@ std::wstring SelectedTheme(HWND dialog)
     return name;
 }
 
+struct DialogState
+{
+    const Settings& settings;
+    const std::function<const wchar_t*(const Settings&)>& apply;
+};
+
 INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM lparam)
 {
     if (message == WM_INITDIALOG)
     {
-        const auto& settings = *reinterpret_cast<Settings*>(lparam);
+        const auto& settings = reinterpret_cast<DialogState*>(lparam)->settings;
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
         FillThemes(dialog, settings.theme);
         CheckDlgButton(dialog, IDC_HIDE_ON_BLUR, settings.hideOnBlur ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dialog, IDC_CLEAR_ON_HIDE, settings.clearOnHide ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dialog, IDC_SHOW_ICONS, settings.showIcons ? BST_CHECKED : BST_UNCHECKED);
+        UINT flags = 0;
+        if (settings.hotkeyModifiers & MOD_ALT) flags |= HOTKEYF_ALT;
+        if (settings.hotkeyModifiers & MOD_CONTROL) flags |= HOTKEYF_CONTROL;
+        if (settings.hotkeyModifiers & MOD_SHIFT) flags |= HOTKEYF_SHIFT;
+        SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(settings.hotkeyKey, flags), 0);
+        const auto startup = ReadStartup();
+        CheckDlgButton(dialog, IDC_START_WITH_WINDOWS, startup == ERROR_SUCCESS ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(GetDlgItem(dialog, IDC_START_WITH_WINDOWS),
+            startup == ERROR_SUCCESS || startup == ERROR_FILE_NOT_FOUND);
         return TRUE;
     }
     if (message != WM_COMMAND)
@@ -224,21 +279,44 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     {
     case IDOK:
     {
-        auto& current = *reinterpret_cast<Settings*>(GetWindowLongPtrW(dialog, DWLP_USER));
+        auto& state = *reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+        const auto hotkey = SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_GETHOTKEY, 0, 0);
+        const UINT key = LOBYTE(hotkey);
+        const UINT flags = HIBYTE(hotkey);
+        const UINT modifiers = ((flags & HOTKEYF_ALT) ? MOD_ALT : 0) |
+            ((flags & HOTKEYF_CONTROL) ? MOD_CONTROL : 0) | ((flags & HOTKEYF_SHIFT) ? MOD_SHIFT : 0);
+        if (!key || !modifiers || key == VK_F12)
+        {
+            MessageBoxW(dialog, L"Choose a key with Alt, Ctrl or Shift. Windows reserves F12.",
+                L"ShiroLauncher", MB_OK | MB_ICONWARNING);
+            return TRUE;
+        }
         Settings updated{
             SelectedTheme(dialog),
             IsDlgButtonChecked(dialog, IDC_HIDE_ON_BLUR) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
-            IsDlgButtonChecked(dialog, IDC_SHOW_ICONS) == BST_CHECKED
+            IsDlgButtonChecked(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
+            modifiers, key
         };
-        if (SaveSettings(updated))
+        if (const auto error = state.apply(updated))
         {
-            current = std::move(updated);
-            EndDialog(dialog, IDOK);
+            MessageBoxW(dialog, error, L"ShiroLauncher", MB_OK | MB_ICONERROR);
         }
         else
         {
-            MessageBoxW(dialog, L"Could not save settings in Local AppData.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            const HWND startup = GetDlgItem(dialog, IDC_START_WITH_WINDOWS);
+            if (IsWindowEnabled(startup))
+            {
+                const bool enabled = IsDlgButtonChecked(dialog, IDC_START_WITH_WINDOWS) == BST_CHECKED;
+                const auto previous = ReadStartup();
+                if ((previous != ERROR_SUCCESS && previous != ERROR_FILE_NOT_FOUND) ||
+                    (enabled != (previous == ERROR_SUCCESS) && !SetStartup(enabled)))
+                {
+                    MessageBoxW(dialog, L"Other settings were saved. Windows startup could not be updated.",
+                        L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                }
+            }
+            EndDialog(dialog, IDOK);
         }
         return TRUE;
     }
@@ -265,8 +343,10 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 }
 }
 
-bool EditLauncherSettings(HWND owner, Settings& settings)
+bool EditLauncherSettings(HWND owner, const Settings& settings,
+    const std::function<const wchar_t*(const Settings&)>& apply)
 {
+    DialogState state{ settings, apply };
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS), owner,
-        SettingsDialog, reinterpret_cast<LPARAM>(&settings)) == IDOK;
+        SettingsDialog, reinterpret_cast<LPARAM>(&state)) == IDOK;
 }
