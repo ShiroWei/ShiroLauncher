@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,8 @@ struct Settings
     bool hideOnBlur = true;
     bool clearOnHide = true;
     bool showIcons = true;
+    UINT hotkeyModifiers = MOD_ALT;
+    UINT hotkeyKey = VK_SPACE;
 };
 
 std::filesystem::path ThemesFolder();
@@ -40,4 +43,5 @@ Palette LauncherPalette(const std::wstring& theme);
 Settings LoadSettings();
 bool SaveSettings(const Settings& settings);
 
-bool EditLauncherSettings(HWND owner, Settings& settings);
+bool EditLauncherSettings(HWND owner, const Settings& settings,
+    const std::function<const wchar_t*(const Settings&)>& apply);

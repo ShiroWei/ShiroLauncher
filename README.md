@@ -4,9 +4,13 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 ## 使用
 
-从 `out\x64\Release\ShiroLauncher.exe` 启动。按 `Alt+Shift+Space` 唤出搜索条，输入后展开应用结果。用方向键选择，按 `Enter` 或双击启动。再次按快捷键或按 `Esc` 隐藏窗口。点关闭按钮退出进程。
+从 `out\x64\Release\ShiroLauncher.exe` 启动。按 `Alt+Space` 唤出搜索条，输入后展开应用结果。用方向键选择，按 `Enter` 或双击启动。再次按快捷键或按 `Esc` 隐藏窗口。点关闭按钮退出进程。
 
 点齿轮或按 `Ctrl+,` 打开设置。可以切换主题，并设置失焦隐藏、隐藏时清空搜索及显示应用图标。这三项行为默认开启。设置保存在 `%LOCALAPPDATA%\ShiroLauncher\Settings.ini`。
+
+勾选 **Start ShiroLauncher when I sign in** 并保存，可在当前用户登录 Windows 后自动启动。默认关闭。自启使用勾选时运行的 EXE 路径，移动 EXE 后请重新关闭并开启此选项。
+
+在 **Hotkey** 输入框按下新的组合键并保存。支持 Alt、Ctrl、Shift 中至少一个修饰键。新热键注册成功后立即生效。
 
 每次启动时建立内存索引，图标随后在后台加载。安装或删除应用后，可重新启动 ShiroLauncher 刷新索引。
 
