@@ -4,9 +4,17 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 ## 使用
 
-从 `out\x64\Release\ShiroLauncher.exe` 启动。进程在后台等待 `Alt+Shift+Space`。再次按快捷键或按 `Esc` 隐藏窗口。用方向键选择结果，按 `Enter` 或双击启动应用。点窗口关闭按钮退出进程。
+从 `out\x64\Release\ShiroLauncher.exe` 启动。按 `Alt+Shift+Space` 唤出搜索条，输入后展开应用结果。用方向键选择，按 `Enter` 或双击启动。再次按快捷键或按 `Esc` 隐藏窗口。点关闭按钮退出进程。
 
-首版在每次启动时建立内存索引。安装或删除应用后，可重新启动 ShiroLauncher 刷新索引。
+点齿轮或按 `Ctrl+,` 打开设置。可以切换主题，并设置失焦隐藏、隐藏时清空搜索及显示应用图标。这三项行为默认开启。设置保存在 `%LOCALAPPDATA%\ShiroLauncher\Settings.ini`。
+
+每次启动时建立内存索引，图标随后在后台加载。安装或删除应用后，可重新启动 ShiroLauncher 刷新索引。
+
+## 主题
+
+内置 Light 和 Dark。要创建自定义主题，复制 [Light.ini](themes/Light.ini) 或 [Dark.ini](themes/Dark.ini)，以新文件名放到 `%LOCALAPPDATA%\ShiroLauncher\Themes`。设置里有打开该目录的按钮。文件名会出现在主题下拉列表。
+
+`[Colors]` 中的每项使用 `#RRGGBB`，可独立修改窗口、搜索框、结果列表、选中态、空状态、操作提示和按钮。省略或填写无效颜色时，使用 `[Theme]` 中 `Base=Light` 或 `Base=Dark` 的默认值。其他应用的主题需要把颜色映射到这些键。Windows 高对比度开启时，启动器使用系统配色。
 
 ## 构建
 
