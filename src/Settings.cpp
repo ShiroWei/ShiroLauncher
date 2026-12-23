@@ -256,6 +256,8 @@ struct DialogState
     std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)> heading{ nullptr, DeleteObject };
 };
 
+constexpr UINT showSettingsDialog = WM_APP + 1;
+
 void ApplyDialogTheme(HWND dialog, DialogState& state)
 {
     state.palette = LauncherPalette(SelectedTheme(dialog));
@@ -504,6 +506,13 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         ApplyDialogTheme(dialog, state);
         SetWindowSubclass(GetDlgItem(dialog, IDC_HOTKEY), DrawHotkeyField, 1, reinterpret_cast<DWORD_PTR>(&state));
         SetWindowSubclass(GetDlgItem(dialog, IDC_THEME), DrawThemeArrow, 1, reinterpret_cast<DWORD_PTR>(&state));
+        PostMessageW(dialog, showSettingsDialog, 0, 0);
+        return TRUE;
+    }
+    if (message == showSettingsDialog)
+    {
+        if (!IsWindowVisible(dialog))
+            SetWindowPos(dialog, HWND_TOP, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE);
         return TRUE;
     }
     auto* visual = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
