@@ -5,6 +5,9 @@
 #include <windowsx.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <commoncontrols.h>
+#include <wrl/client.h>
 
 #include <exception>
 #include <algorithm>
@@ -13,6 +16,7 @@
 
 #include "WindowsApps.h"
 #include "Settings.h"
+#include "Drawing.h"
 
 namespace
 {
@@ -21,7 +25,6 @@ constexpr int closeButtonId = 101;
 constexpr int settingsButtonId = 102;
 constexpr UINT hideOnBlur = WM_APP + 2;
 constexpr UINT iconsReady = WM_APP + 3;
-constexpr UINT shellIconListReady = WM_APP + 4;
 constexpr UINT settingsClosed = WM_APP + 5;
 constexpr int searchHeight = 64;
 constexpr int resultTop = 76;
@@ -269,7 +272,6 @@ private:
                 const ComApartment apartment;
                 if (!apartment.Succeeded())
                     return;
-                DWORD_PTR shellList = 0;
                 for (std::size_t i = 0; i < apps_.size() && !stop.stop_requested(); ++i)
                 {
                     SHFILEINFOW info{};
@@ -277,11 +279,6 @@ private:
                         SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
                     if (!list)
                         continue;
-                    if (!shellList)
-                    {
-                        shellList = list;
-                        PostMessageW(window_, shellIconListReady, list, 0);
-                    }
                     PostMessageW(window_, iconsReady, i, info.iIcon);
                 }
             });
@@ -359,11 +356,27 @@ private:
         const auto dpi = static_cast<int>(GetDpiForWindow(window_));
         if (dpi != fontDpi_)
         {
+            shellIcons_.Reset();
+            const int iconSize = Dip(24);
+            for (const int list : { SHIL_SMALL, SHIL_LARGE, SHIL_EXTRALARGE, SHIL_JUMBO })
+            {
+                Microsoft::WRL::ComPtr<IImageList> candidate;
+                if (FAILED(SHGetImageList(list, IID_PPV_ARGS(candidate.GetAddressOf()))))
+                    continue;
+                int width = 0;
+                int height = 0;
+                if (FAILED(candidate->GetIconSize(&width, &height)))
+                    continue;
+                shellIcons_ = std::move(candidate);
+                if (width >= iconSize && height >= iconSize)
+                    break;
+            }
             LOGFONTW fontDetails{};
             NONCLIENTMETRICSW metrics{ sizeof(metrics) };
             if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi))
                 fontDetails = metrics.lfMessageFont;
             fontDetails.lfHeight = -Dip(16);
+            fontDetails.lfQuality = CLEARTYPE_QUALITY;
             Font body(CreateFontIndirectW(&fontDetails), DeleteObject);
             fontDetails.lfHeight = -Dip(18);
             Font input(CreateFontIndirectW(&fontDetails), DeleteObject);
@@ -471,23 +484,23 @@ private:
         const bool selected = (ListView_GetItemState(results_, index, LVIS_SELECTED) & LVIS_SELECTED) != 0;
         if (selected)
         {
-            SelectObject(dc, GetStockObject(NULL_PEN));
-            SelectObject(dc, GetStockObject(DC_BRUSH));
-            SetDCBrushColor(dc, palette_.selection);
-            RoundRect(dc, row.left, row.top + Dip(1), row.right, row.bottom - Dip(1), Dip(8), Dip(8));
+            const RECT highlight{ row.left, row.top + Dip(1), row.right, row.bottom - Dip(1) };
+            Drawing::RoundedRect(dc, highlight, palette_.selection, palette_.selection, Dip(8));
             const int center = (row.top + row.bottom) / 2;
-            SetDCBrushColor(dc, palette_.selectionIndicator);
-            RoundRect(dc, Dip(2), center - Dip(12), Dip(5), center + Dip(12), Dip(3), Dip(3));
+            const RECT indicator{ Dip(2), center - Dip(12), Dip(5), center + Dip(12) };
+            Drawing::RoundedRect(dc, indicator, palette_.selectionIndicator, palette_.selectionIndicator, Dip(3));
         }
         row.left += Dip(13);
         row.right -= Dip(13);
         const auto app = matches_[index];
         if (settings_.showIcons)
         {
-            const auto icon = shellIcons_ && appIcons_[app] >= 0
-                ? ImageList_GetIcon(shellIcons_, appIcons_[app], ILD_TRANSPARENT) : nullptr;
-            const HICON fallback = icon ? nullptr : LoadIconW(nullptr, IDI_APPLICATION);
             const int size = Dip(24);
+            HICON icon = nullptr;
+            if (appIcons_.size() > app && appIcons_[app] >= 0 && shellIcons_)
+                shellIcons_->GetIcon(appIcons_[app], ILD_TRANSPARENT, &icon);
+            const auto fallback = icon ? nullptr : reinterpret_cast<HICON>(
+                LoadImageW(nullptr, IDI_APPLICATION, IMAGE_ICON, size, size, LR_SHARED));
             DrawIconEx(dc, row.left, (row.top + row.bottom - size) / 2,
                 icon ? icon : fallback, size, size, 0, nullptr, DI_NORMAL);
             if (icon)
@@ -725,9 +738,6 @@ private:
             UpdateResults();
             StartIcons();
             return 0;
-        case shellIconListReady:
-            shellIcons_ = reinterpret_cast<HIMAGELIST>(wparam);
-            return 0;
         case iconsReady:
         {
             if (wparam >= appIcons_.size())
@@ -802,7 +812,7 @@ private:
     std::vector<std::size_t> matches_;
     std::jthread indexer_;
     std::vector<int> appIcons_;
-    HIMAGELIST shellIcons_{};
+    Microsoft::WRL::ComPtr<IImageList> shellIcons_;
     std::jthread iconWorker_;
 };
 }
@@ -810,6 +820,7 @@ private:
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
 {
     const ComApartment apartment;
+    const Drawing::Session drawing;
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_HOTKEY_CLASS };
     if (!apartment.Succeeded() || !InitCommonControlsEx(&controls))
         return 1;

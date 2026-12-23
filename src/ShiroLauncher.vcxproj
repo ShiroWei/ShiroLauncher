@@ -34,7 +34,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Dwmapi.lib;Shell32.lib;Ole32.lib;Imm32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Dwmapi.lib;Gdiplus.lib;Shell32.lib;Ole32.lib;Imm32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -42,6 +42,7 @@
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="WindowsApps.cpp" />
     <ClInclude Include="Settings.h" />
+    <ClInclude Include="Drawing.h" />
     <ClInclude Include="WindowsApps.h" />
     <ClInclude Include="resource.h" />
     <Manifest Include="app.manifest" />

@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "Drawing.h"
 #include "resource.h"
 #include <shellapi.h>
 
@@ -273,13 +274,7 @@ void ApplyDialogTheme(HWND dialog, DialogState& state)
 
 void DrawSurface(HDC dc, const RECT& bounds, COLORREF fill, COLORREF line, int radius)
 {
-    const int saved = SaveDC(dc);
-    SelectObject(dc, GetStockObject(DC_BRUSH));
-    SelectObject(dc, GetStockObject(DC_PEN));
-    SetDCBrushColor(dc, fill);
-    SetDCPenColor(dc, line);
-    RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius);
-    RestoreDC(dc, saved);
+    Drawing::RoundedRect(dc, bounds, fill, line, radius);
 }
 
 LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPARAM lparam,
