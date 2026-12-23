@@ -23,6 +23,10 @@ constexpr int settingsButtonId = 102;
 constexpr UINT hideOnBlur = WM_APP + 2;
 constexpr UINT iconsReady = WM_APP + 3;
 constexpr UINT shellIconListReady = WM_APP + 4;
+constexpr int searchHeight = 64;
+constexpr int resultTop = 76;
+constexpr int resultHeight = 48;
+constexpr int resultBottom = 10;
 
 using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)>;
 using Brush = std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)>;
@@ -70,7 +74,7 @@ public:
 
         return CreateWindowExW(WS_EX_TOOLWINDOW, windowClass.lpszClassName,
             L"ShiroLauncher", WS_POPUP | WS_THICKFRAME | WS_SYSMENU,
-            0, 0, 640, 84, nullptr, nullptr, instance, this) != nullptr;
+            0, 0, 640, searchHeight, nullptr, nullptr, instance, this) != nullptr;
     }
 
     bool RegisterShortcut() const
@@ -292,7 +296,7 @@ private:
             return false;
         ListView_SetExtendedListViewStyle(results_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         SendMessageW(edit_, EM_SETLIMITTEXT, 256, 0);
-        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Search apps"));
+        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Start typing…"));
         LVCOLUMNW column{};
         column.mask = LVCF_WIDTH;
         column.cx = 600;
@@ -315,6 +319,7 @@ private:
         resultsBrush_.reset(CreateSolidBrush(palette_.results));
         const BOOL dark = palette_.dark;
         DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        DwmSetWindowAttribute(window_, DWMWA_BORDER_COLOR, &palette_.line, sizeof(palette_.line));
         ListView_SetBkColor(results_, palette_.results);
         ListView_SetTextBkColor(results_, palette_.results);
         ListView_SetTextColor(results_, palette_.text);
@@ -332,12 +337,12 @@ private:
             NONCLIENTMETRICSW metrics{ sizeof(metrics) };
             if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi))
                 fontDetails = metrics.lfMessageFont;
-            else
-                fontDetails.lfHeight = -MulDiv(12, dpi, 96);
-            fontDetails.lfHeight = -Dip(15);
+            fontDetails.lfHeight = -Dip(16);
             Font body(CreateFontIndirectW(&fontDetails), DeleteObject);
-            fontDetails.lfHeight = -Dip(22);
+            fontDetails.lfHeight = -Dip(18);
             Font input(CreateFontIndirectW(&fontDetails), DeleteObject);
+            fontDetails.lfHeight = -Dip(12);
+            captionFont_.reset(CreateFontIndirectW(&fontDetails));
             if (body)
             {
                 SendMessageW(results_, WM_SETFONT, reinterpret_cast<WPARAM>(body.get()), TRUE);
@@ -349,7 +354,8 @@ private:
                 SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(input.get()), TRUE);
                 inputFont_ = std::move(input);
             }
-            ImageList rows(ImageList_Create(1, Dip(34), ILC_COLOR32, 0, 1), ImageList_Destroy);
+            // ListView adds its own two-pixel row padding.
+            ImageList rows(ImageList_Create(1, Dip(resultHeight) - 2, ILC_COLOR32, 0, 1), ImageList_Destroy);
             if (rows)
             {
                 ListView_SetImageList(results_, rows.get(), LVSIL_SMALL);
@@ -359,12 +365,12 @@ private:
         }
         RECT client{};
         GetClientRect(window_, &client);
-        const int margin = Dip(18);
-        const int listTop = Dip(82);
-        const int listHeight = std::max(0L, client.bottom - listTop - Dip(44));
-        MoveWindow(edit_, Dip(56), Dip(28), std::max(0L, client.right - Dip(161)), Dip(30), TRUE);
-        MoveWindow(settingsButton_, client.right - Dip(88), Dip(25), Dip(30), Dip(32), TRUE);
-        MoveWindow(close_, client.right - Dip(54), Dip(25), Dip(30), Dip(32), TRUE);
+        const int margin = Dip(12);
+        const int listTop = Dip(resultTop);
+        const int listHeight = std::max(0L, client.bottom - listTop - Dip(resultBottom));
+        MoveWindow(edit_, Dip(58), Dip(22), std::max(0L, client.right - Dip(142)), Dip(26), TRUE);
+        MoveWindow(settingsButton_, client.right - Dip(73), Dip(17), Dip(30), Dip(30), TRUE);
+        MoveWindow(close_, client.right - Dip(41), Dip(17), Dip(30), Dip(30), TRUE);
         MoveWindow(results_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
         MoveWindow(empty_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
         FitResultColumn();
@@ -390,29 +396,21 @@ private:
         const int saved = SaveDC(dc);
         SelectObject(dc, GetStockObject(DC_PEN));
         SelectObject(dc, GetStockObject(DC_BRUSH));
-        SetDCPenColor(dc, palette_.line);
-        SetDCBrushColor(dc, palette_.input);
-        RoundRect(dc, Dip(18), Dip(16), client.right - Dip(18), Dip(68), Dip(16), Dip(16));
+        RECT search{ 1, 1, client.right - 1, Dip(searchHeight) };
+        if (inputBrush_)
+            FillRect(dc, &search, inputBrush_.get());
 
         SelectObject(dc, GetStockObject(NULL_BRUSH));
         SetDCPenColor(dc, palette_.accent);
-        Ellipse(dc, Dip(33), Dip(33), Dip(44), Dip(44));
-        MoveToEx(dc, Dip(42), Dip(42), nullptr);
-        LineTo(dc, Dip(48), Dip(48));
+        Ellipse(dc, Dip(23), Dip(23), Dip(38), Dip(38));
+        MoveToEx(dc, Dip(35), Dip(35), nullptr);
+        LineTo(dc, Dip(42), Dip(42));
 
         if (expanded_)
         {
-            const int footerTop = client.bottom - Dip(41);
             SetDCPenColor(dc, palette_.divider);
-            MoveToEx(dc, Dip(18), footerTop, nullptr);
-            LineTo(dc, client.right - Dip(18), footerTop);
-            RECT footer{ Dip(26), footerTop, client.right - Dip(26), client.bottom };
-            if (font_)
-                SelectObject(dc, font_.get());
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, palette_.footerText);
-            DrawTextW(dc, L"↑ ↓  Select     Enter  Open     Esc  Hide", -1, &footer,
-                DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            MoveToEx(dc, 1, search.bottom, nullptr);
+            LineTo(dc, client.right - 1, search.bottom);
         }
         RestoreDC(dc, saved);
         EndPaint(window_, &paint);
@@ -450,7 +448,10 @@ private:
             SelectObject(dc, GetStockObject(NULL_PEN));
             SelectObject(dc, GetStockObject(DC_BRUSH));
             SetDCBrushColor(dc, palette_.selection);
-            RoundRect(dc, row.left, row.top + Dip(2), row.right, row.bottom - Dip(2), Dip(12), Dip(12));
+            RoundRect(dc, row.left, row.top + Dip(1), row.right, row.bottom - Dip(1), Dip(8), Dip(8));
+            const int center = (row.top + row.bottom) / 2;
+            SetDCBrushColor(dc, palette_.selectionIndicator);
+            RoundRect(dc, Dip(2), center - Dip(12), Dip(5), center + Dip(12), Dip(3), Dip(3));
         }
         row.left += Dip(13);
         row.right -= Dip(13);
@@ -460,17 +461,25 @@ private:
             const auto icon = shellIcons_ && appIcons_[app] >= 0
                 ? ImageList_GetIcon(shellIcons_, appIcons_[app], ILD_TRANSPARENT) : nullptr;
             const HICON fallback = icon ? nullptr : LoadIconW(nullptr, IDI_APPLICATION);
-            const int size = Dip(20);
+            const int size = Dip(24);
             DrawIconEx(dc, row.left, (row.top + row.bottom - size) / 2,
                 icon ? icon : fallback, size, size, 0, nullptr, DI_NORMAL);
             if (icon)
                 DestroyIcon(icon);
-            row.left += Dip(31);
+            row.left += Dip(38);
         }
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, selected ? palette_.selectedText : palette_.text);
         const auto& name = apps_[app].name;
-        DrawTextW(dc, name.c_str(), -1, &row, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        const int center = (row.top + row.bottom) / 2;
+        RECT title{ row.left, center - Dip(19), row.right, center + Dip(3) };
+        RECT subtitle{ row.left, center + Dip(2), row.right, center + Dip(19) };
+        constexpr UINT textFlags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+        DrawTextW(dc, name.c_str(), -1, &title, textFlags);
+        if (captionFont_)
+            SelectObject(dc, captionFont_.get());
+        SetTextColor(dc, palette_.subtitle);
+        DrawTextW(dc, L"Application", -1, &subtitle, textFlags);
         if (selected && GetFocus() == results_)
         {
             InflateRect(&row, Dip(8), -Dip(3));
@@ -518,9 +527,9 @@ private:
     int PanelHeight() const
     {
         if (!expanded_)
-            return Dip(84);
+            return Dip(searchHeight);
         const int rows = std::clamp(static_cast<int>(matches_.size()), 1, 8);
-        return Dip(130 + 34 * rows);
+        return Dip(resultTop) + Dip(resultHeight) * rows + Dip(resultBottom);
     }
 
     void ResizeToQuery()
@@ -551,7 +560,7 @@ private:
             const int width = std::min(Dip(640), static_cast<int>(work.right - work.left));
             const int height = std::min(PanelHeight(), static_cast<int>(work.bottom - work.top));
             SetWindowPos(window_, nullptr, work.left + (work.right - work.left - width) / 2,
-                work.top + (work.bottom - work.top - std::min(height, Dip(84))) / 4,
+                work.top + (work.bottom - work.top - std::min(height, Dip(searchHeight))) / 4,
                 width, height, SWP_NOACTIVATE | SWP_NOZORDER);
             ResizeToQuery();
         }
@@ -734,6 +743,7 @@ private:
     HWND settingsButton_{};
     Font font_{ nullptr, DeleteObject };
     Font inputFont_{ nullptr, DeleteObject };
+    Font captionFont_{ nullptr, DeleteObject };
     Brush backgroundBrush_{ nullptr, DeleteObject };
     Brush inputBrush_{ nullptr, DeleteObject };
     Brush resultsBrush_{ nullptr, DeleteObject };

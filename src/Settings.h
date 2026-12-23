@@ -18,8 +18,9 @@ struct Palette
     COLORREF text;
     COLORREF selection;
     COLORREF selectedText;
+    COLORREF selectionIndicator;
     COLORREF emptyText;
-    COLORREF footerText;
+    COLORREF subtitle;
     COLORREF divider;
     COLORREF buttonText;
     COLORREF buttonPressed;
