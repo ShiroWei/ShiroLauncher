@@ -26,6 +26,29 @@ constexpr Palette dark{ true, RGB(32, 32, 32), RGB(32, 32, 32), RGB(69, 69, 69),
     RGB(57, 57, 57), RGB(195, 195, 195), RGB(58, 58, 58) };
 
 constexpr const wchar_t* backdropNames[]{ L"Solid", L"Mica", L"Acrylic" };
+constexpr I18n::Text backdropLabels[]{ I18n::solid, I18n::mica, I18n::acrylic };
+
+I18n::Language DefaultLanguage()
+{
+    using enum I18n::Language;
+    const auto language = GetUserDefaultUILanguage();
+    switch (PRIMARYLANGID(language))
+    {
+    case LANG_CHINESE:
+        switch (SUBLANGID(language))
+        {
+        case SUBLANG_CHINESE_TRADITIONAL:
+        case SUBLANG_CHINESE_HONGKONG:
+        case SUBLANG_CHINESE_MACAU:
+            return TraditionalChinese;
+        default:
+            return SimplifiedChinese;
+        }
+    case LANG_JAPANESE: return Japanese;
+    case LANG_KOREAN: return Korean;
+    default: return English;
+    }
+}
 
 bool HighContrast()
 {
@@ -144,10 +167,15 @@ Palette LauncherPalette(const std::wstring& theme)
 Settings LoadSettings()
 {
     Settings settings;
+    settings.language = DefaultLanguage();
     const auto folder = DataFolder();
     if (folder.empty())
         return settings;
     const auto file = folder / L"Settings.ini";
+    const auto language = ReadValue(file, L"Launcher", L"Language");
+    for (std::size_t i = 0; i < I18n::languages.size(); ++i)
+        if (SameName(language, I18n::languages[i].tag))
+            settings.language = static_cast<I18n::Language>(i);
     const auto material = ReadValue(file, L"Launcher", L"Backdrop");
     for (std::size_t i = 0; i < std::size(backdropNames); ++i)
         if (SameName(material, backdropNames[i]))
@@ -187,6 +215,7 @@ bool SaveSettings(const Settings& settings)
     const auto file = folder / L"Settings.ini";
     const auto temporary = folder / (L"Settings-" + std::to_wstring(GetCurrentProcessId()) + L".tmp");
     const std::wstring content = L"\uFEFF[Launcher]\r\nTheme=" + settings.theme +
+        L"\r\nLanguage=" + I18n::languages[static_cast<std::size_t>(settings.language)].tag +
         L"\r\nBackdrop=" + backdropNames[static_cast<int>(settings.backdrop)] +
         L"\r\nHideOnBlur=" + (settings.hideOnBlur ? L"1" : L"0") +
         L"\r\nClearOnHide=" + (settings.clearOnHide ? L"1" : L"0") +
@@ -234,14 +263,20 @@ bool SetStartup(bool enabled)
         command.c_str(), static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
-void FillThemes(HWND dialog, const std::wstring& current)
+void FillThemes(HWND dialog, const std::wstring& current, I18n::Language language)
 {
     const HWND list = GetDlgItem(dialog, IDC_THEME);
     SendMessageW(list, CB_RESETCONTENT, 0, 0);
     int selected = 0;
     for (const auto& name : ListThemes())
     {
-        const auto index = SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+        const auto label = name == L"Light" ? I18n::light[language] :
+            name == L"Dark" ? I18n::dark[language] : name.c_str();
+        const auto index = SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        if (index >= 0 && name == L"Light")
+            SendMessageW(list, CB_SETITEMDATA, index, 1);
+        else if (index >= 0 && name == L"Dark")
+            SendMessageW(list, CB_SETITEMDATA, index, 2);
         if (index >= 0 && SameName(name, current))
             selected = static_cast<int>(index);
     }
@@ -253,6 +288,9 @@ std::wstring SelectedTheme(HWND dialog)
     wchar_t name[256]{};
     const HWND list = GetDlgItem(dialog, IDC_THEME);
     const auto index = SendMessageW(list, CB_GETCURSEL, 0, 0);
+    const auto builtin = SendMessageW(list, CB_GETITEMDATA, index, 0);
+    if (builtin == 1 || builtin == 2)
+        return builtin == 1 ? L"Light" : L"Dark";
     if (index == CB_ERR || SendMessageW(list, CB_GETLBTEXTLEN, index, 0) >= static_cast<LRESULT>(std::size(name)))
         return L"Light";
     SendMessageW(list, CB_GETLBTEXT, index, reinterpret_cast<LPARAM>(name));
@@ -264,6 +302,7 @@ struct DialogState
     const Settings& settings;
     const std::function<const wchar_t*(const Settings&)>& apply;
     Palette palette;
+    I18n::Language language = I18n::Language::English;
     bool appearance = true;
     COLORREF sidebar{};
     COLORREF card{};
@@ -278,11 +317,40 @@ struct DialogState
 
 constexpr UINT showSettingsDialog = WM_APP + 1;
 
+void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstring& theme, Settings::Backdrop material)
+{
+    const auto language = state.language;
+    SetWindowTextW(dialog, I18n::settings[language]);
+    const std::pair<int, const I18n::Text*> captions[]{
+        { IDC_APPEARANCE_HEADING, &I18n::appearance }, { IDC_INTERACTION_HEADING, &I18n::interaction },
+        { IDC_LANGUAGE_LABEL, &I18n::languageLabel }, { IDC_THEME_LABEL, &I18n::theme },
+        { IDC_BACKDROP_LABEL, &I18n::material }, { IDC_THEME_FOLDER_LABEL, &I18n::customThemes },
+        { IDC_THEMES_FOLDER, &I18n::openFolder }, { IDC_HOTKEY_LABEL, &I18n::hotkey },
+        { IDC_HIDE_ON_BLUR, &I18n::hideOnBlur }, { IDC_CLEAR_ON_HIDE, &I18n::clearOnHide },
+        { IDC_SHOW_ICONS, &I18n::showIcons }, { IDC_START_WITH_WINDOWS, &I18n::startup },
+        { IDCANCEL, &I18n::cancel }, { IDOK, &I18n::save }
+    };
+    for (const auto& [id, text] : captions)
+        SetDlgItemTextW(dialog, id, (*text)[language]);
+    const HWND navigation = GetDlgItem(dialog, IDC_SETTINGS_NAV);
+    SendMessageW(navigation, LB_RESETCONTENT, 0, 0);
+    for (const auto* text : { &I18n::appearance, &I18n::interaction })
+        SendMessageW(navigation, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>((*text)[language]));
+    SendMessageW(navigation, LB_SETCURSEL, state.appearance ? 0 : 1, 0);
+    FillThemes(dialog, theme, language);
+    const HWND backdrop = GetDlgItem(dialog, IDC_BACKDROP);
+    SendMessageW(backdrop, CB_RESETCONTENT, 0, 0);
+    for (const auto& text : backdropLabels)
+        SendMessageW(backdrop, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text[language]));
+    SendMessageW(backdrop, CB_SETCURSEL, static_cast<WPARAM>(material), 0);
+    RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+}
+
 void ShowSettingsPage(HWND dialog, DialogState& state)
 {
     state.appearance = SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0) != 1;
-    for (const int id : { IDC_APPEARANCE_HEADING, IDC_THEME_LABEL, IDC_BACKDROP_LABEL, IDC_THEME_FOLDER_LABEL,
-             IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER })
+    for (const int id : { IDC_APPEARANCE_HEADING, IDC_LANGUAGE_LABEL, IDC_THEME_LABEL, IDC_BACKDROP_LABEL,
+             IDC_THEME_FOLDER_LABEL, IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER })
         ShowWindow(GetDlgItem(dialog, id), state.appearance ? SW_SHOWNA : SW_HIDE);
     for (const int id : { IDC_INTERACTION_HEADING, IDC_HOTKEY_LABEL, IDC_HOTKEY,
              IDC_HIDE_ON_BLUR, IDC_CLEAR_ON_HIDE, IDC_SHOW_ICONS, IDC_START_WITH_WINDOWS })
@@ -397,9 +465,9 @@ LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPAR
     wchar_t name[64]{};
     GetKeyNameTextW(static_cast<LONG>((scan << 16) | ((modifiers & HOTKEYF_EXT) ? 0x01000000 : 0)),
         name, static_cast<int>(std::size(name)));
-    label += name;
+    label += LOBYTE(keys) == VK_SPACE ? I18n::space[state.language] : name;
     if (label.empty())
-        label = L"Press a shortcut";
+        label = I18n::pressHotkey[state.language];
     const auto font = SendMessageW(control, WM_GETFONT, 0, 0);
     if (font)
         SelectObject(dc, reinterpret_cast<HFONT>(font));
@@ -483,7 +551,7 @@ void PaintSettings(HWND dialog, const DialogState& state)
     const int radius = MulDiv(12, GetDpiForWindow(dialog), 96);
     const auto divider = state.palette.divider;
     FillSurface(dc, { sidebar.right, content.top, sidebar.right + 1, content.bottom }, divider);
-    for (const int y : { 45, 77, 109 })
+    for (const int y : { 45, 77, 109, 141 })
     {
         if (!state.appearance && y != 45)
             break;
@@ -525,7 +593,7 @@ void DrawNavigationItem(const DRAWITEMSTRUCT& item, const DialogState& state)
         text.left += dip(15);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, active ? palette.selectedText : palette.text);
-        DrawTextW(dc, item.itemID == 0 ? L"Appearance" : L"Interaction", -1, &text,
+        DrawTextW(dc, (item.itemID == 0 ? I18n::appearance : I18n::interaction)[state.language], -1, &text,
             DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
     }
     RestoreDC(dc, saved);
@@ -634,14 +702,11 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         auto& state = *reinterpret_cast<DialogState*>(lparam);
         const auto& settings = state.settings;
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
-        const HWND navigation = GetDlgItem(dialog, IDC_SETTINGS_NAV);
-        SendMessageW(navigation, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Appearance"));
-        SendMessageW(navigation, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Interaction"));
-        SendMessageW(navigation, LB_SETCURSEL, 0, 0);
-        FillThemes(dialog, settings.theme);
-        for (const auto* name : backdropNames)
-            SendDlgItemMessageW(dialog, IDC_BACKDROP, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
-        SendDlgItemMessageW(dialog, IDC_BACKDROP, CB_SETCURSEL, static_cast<WPARAM>(settings.backdrop), 0);
+        state.language = settings.language;
+        for (const auto& option : I18n::languages)
+            SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option.name));
+        SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_SETCURSEL, static_cast<WPARAM>(state.language), 0);
+        ApplyDialogLanguage(dialog, state, settings.theme, settings.backdrop);
         CheckDlgButton(dialog, IDC_HIDE_ON_BLUR, settings.hideOnBlur ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dialog, IDC_CLEAR_ON_HIDE, settings.clearOnHide ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dialog, IDC_SHOW_ICONS, settings.showIcons ? BST_CHECKED : BST_UNCHECKED);
@@ -675,7 +740,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             ~(WS_EX_CLIENTEDGE | WS_EX_STATICEDGE));
         SetWindowPos(hotkey, nullptr, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        for (const int id : { IDC_THEME, IDC_BACKDROP })
+        for (const int id : { IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP })
             SetWindowSubclass(GetDlgItem(dialog, id), DrawComboField, 1, reinterpret_cast<DWORD_PTR>(&state));
         ShowSettingsPage(dialog, state);
         PostMessageW(dialog, showSettingsDialog, 0, 0);
@@ -689,7 +754,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     }
     auto* visual = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
     if (message == WM_MEASUREITEM &&
-        (wparam == IDC_THEME || wparam == IDC_BACKDROP || wparam == IDC_SETTINGS_NAV))
+        (wparam == IDC_LANGUAGE || wparam == IDC_THEME || wparam == IDC_BACKDROP || wparam == IDC_SETTINGS_NAV))
     {
         auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
         RECT size{ 0, 0, 0, wparam == IDC_SETTINGS_NAV ? 24 : 16 };
@@ -764,7 +829,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         {
             SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 1, 0);
             ShowSettingsPage(dialog, state);
-            MessageBoxW(dialog, L"Choose a key with Alt, Ctrl or Shift. Windows reserves F12.",
+            MessageBoxW(dialog, I18n::invalidHotkey[state.language],
                 L"ShiroLauncher", MB_OK | MB_ICONWARNING);
             SetFocus(GetDlgItem(dialog, IDC_HOTKEY));
             return TRUE;
@@ -774,7 +839,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             IsDlgButtonChecked(dialog, IDC_HIDE_ON_BLUR) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
-            modifiers, key, SelectedBackdrop(dialog)
+            modifiers, key, SelectedBackdrop(dialog), state.language
         };
         if (const auto error = state.apply(updated))
         {
@@ -790,7 +855,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
                 if ((previous != ERROR_SUCCESS && previous != ERROR_FILE_NOT_FOUND) ||
                     (enabled != (previous == ERROR_SUCCESS) && !SetStartup(enabled)))
                 {
-                    MessageBoxW(dialog, L"Other settings were saved. Windows startup could not be updated.",
+                    MessageBoxW(dialog, I18n::startupFailed[state.language],
                         L"ShiroLauncher", MB_OK | MB_ICONERROR);
                 }
             }
@@ -807,9 +872,20 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         return TRUE;
     case IDC_THEME:
         if (HIWORD(wparam) == CBN_DROPDOWN)
-            FillThemes(dialog, SelectedTheme(dialog));
+            FillThemes(dialog, SelectedTheme(dialog), visual->language);
         else if (HIWORD(wparam) == CBN_SELCHANGE)
             ApplyDialogTheme(dialog, *visual);
+        return TRUE;
+    case IDC_LANGUAGE:
+        if (HIWORD(wparam) == CBN_SELCHANGE)
+        {
+            const auto choice = SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_GETCURSEL, 0, 0);
+            if (choice >= 0 && choice < static_cast<LRESULT>(I18n::languages.size()))
+            {
+                visual->language = static_cast<I18n::Language>(choice);
+                ApplyDialogLanguage(dialog, *visual, SelectedTheme(dialog), SelectedBackdrop(dialog));
+            }
+        }
         return TRUE;
     case IDC_BACKDROP:
         if (HIWORD(wparam) == CBN_SELCHANGE)
@@ -823,7 +899,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             std::filesystem::create_directories(path, error);
         if (path.empty() || error || reinterpret_cast<INT_PTR>(
                 ShellExecuteW(dialog, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
-            MessageBoxW(dialog, L"Could not open the themes folder.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            MessageBoxW(dialog, I18n::themesFolderFailed[visual->language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
         return TRUE;
     }
     }

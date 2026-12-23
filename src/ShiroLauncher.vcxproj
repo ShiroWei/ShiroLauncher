@@ -42,6 +42,7 @@
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="WindowsApps.cpp" />
     <ClInclude Include="Settings.h" />
+    <ClInclude Include="Strings.h" />
     <ClInclude Include="Drawing.h" />
     <ClInclude Include="WindowsApps.h" />
     <ClInclude Include="resource.h" />

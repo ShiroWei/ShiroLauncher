@@ -1,0 +1,89 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+
+namespace I18n
+{
+enum class Language { English, SimplifiedChinese, TraditionalChinese, Japanese, Korean };
+
+struct LanguageOption
+{
+    const wchar_t* tag;
+    const wchar_t* name;
+};
+
+inline constexpr std::array languages{
+    LanguageOption{ L"en", L"English" },
+    LanguageOption{ L"zh-Hans", L"简体中文" },
+    LanguageOption{ L"zh-Hant", L"繁體中文" },
+    LanguageOption{ L"ja", L"日本語" },
+    LanguageOption{ L"ko", L"한국어" }
+};
+
+struct Text
+{
+    const wchar_t* en;
+    const wchar_t* zhHans = nullptr;
+    const wchar_t* zhHant = nullptr;
+    const wchar_t* ja = nullptr;
+    const wchar_t* ko = nullptr;
+
+    constexpr const wchar_t* operator[](Language language) const
+    {
+        const std::array variants{ en, zhHans, zhHant, ja, ko };
+        const auto translation = variants[static_cast<std::size_t>(language)];
+        return translation && *translation ? translation : en;
+    }
+};
+
+inline constexpr Text settings{ L"ShiroLauncher Settings", L"ShiroLauncher 设置", L"ShiroLauncher 設定", L"ShiroLauncher 設定", L"ShiroLauncher 설정" };
+inline constexpr Text appearance{ L"Appearance", L"外观", L"外觀", L"外観", L"모양" };
+inline constexpr Text interaction{ L"Interaction", L"交互", L"互動", L"操作", L"동작" };
+inline constexpr Text languageLabel{ L"Language", L"语言", L"語言", L"言語", L"언어" };
+inline constexpr Text theme{ L"Theme", L"主题", L"佈景主題", L"テーマ", L"테마" };
+inline constexpr Text light{ L"Light", L"浅色", L"淺色", L"ライト", L"밝게" };
+inline constexpr Text dark{ L"Dark", L"深色", L"深色", L"ダーク", L"어둡게" };
+inline constexpr Text material{ L"Material", L"背景材质", L"背景材質", L"背景の素材", L"배경 효과" };
+inline constexpr Text solid{ L"Solid", L"纯色", L"純色", L"単色", L"단색" };
+inline constexpr Text mica{ L"Mica", L"云母", L"雲母", L"マイカ", L"운모" };
+inline constexpr Text acrylic{ L"Acrylic", L"亚克力", L"壓克力", L"アクリル", L"아크릴" };
+inline constexpr Text customThemes{ L"Custom themes", L"自定义主题", L"自訂佈景主題", L"カスタムテーマ", L"사용자 지정 테마" };
+inline constexpr Text openFolder{ L"Open folder", L"打开文件夹", L"開啟資料夾", L"フォルダーを開く", L"폴더 열기" };
+inline constexpr Text hotkey{ L"Hotkey", L"快捷键", L"快速鍵", L"ショートカットキー", L"단축키" };
+inline constexpr Text hideOnBlur{ L"Hide when focus leaves the launcher", L"失去焦点时隐藏", L"失去焦點時隱藏", L"フォーカスが外れたら隠す", L"포커스를 잃으면 숨기기" };
+inline constexpr Text clearOnHide{ L"Clear search when the launcher hides", L"隐藏时清空搜索", L"隱藏時清除搜尋內容", L"隠すときに検索欄をクリア", L"숨길 때 검색어 지우기" };
+inline constexpr Text showIcons{ L"Show app icons", L"显示应用图标", L"顯示應用程式圖示", L"アプリのアイコンを表示", L"앱 아이콘 표시" };
+inline constexpr Text startup{ L"Start ShiroLauncher when I sign in", L"登录 Windows 时启动 ShiroLauncher", L"登入 Windows 時啟動 ShiroLauncher", L"Windows サインイン時に起動", L"Windows 로그인 시 실행" };
+inline constexpr Text cancel{ L"Cancel", L"取消", L"取消", L"キャンセル", L"취소" };
+inline constexpr Text save{ L"Save changes", L"保存更改", L"儲存變更", L"変更を保存", L"변경 사항 저장" };
+inline constexpr Text pressHotkey{ L"Press a shortcut", L"按下组合键", L"按下組合鍵", L"キーの組み合わせを入力", L"키 조합을 누르세요" };
+inline constexpr Text space{ L"Space", L"空格", L"空白鍵", L"スペース", L"스페이스" };
+inline constexpr Text invalidHotkey{
+    L"Choose a key with Alt, Ctrl or Shift. Windows reserves F12.",
+    L"请选择含 Alt、Ctrl 或 Shift 的组合键。F12 由 Windows 保留。",
+    L"請選擇包含 Alt、Ctrl 或 Shift 的組合鍵。F12 由 Windows 保留。",
+    L"Alt、Ctrl、Shift のいずれかと組み合わせてください。F12 は Windows の予約キーです。",
+    L"Alt, Ctrl 또는 Shift와 함께 사용할 키를 선택하세요. F12는 Windows 예약 키입니다." };
+inline constexpr Text hotkeyUnavailable{
+    L"That shortcut could not be registered. Choose a different combination.",
+    L"无法注册该快捷键。请选择其他组合键。", L"無法註冊此快速鍵。請選擇其他組合鍵。",
+    L"ショートカットを登録できませんでした。別の組み合わせを選んでください。",
+    L"단축키를 등록할 수 없습니다. 다른 키 조합을 선택하세요." };
+inline constexpr Text saveFailed{ L"Could not save settings in Local AppData.", L"无法将设置保存到 Local AppData。", L"無法將設定儲存至 Local AppData。", L"Local AppData に設定を保存できませんでした。", L"Local AppData에 설정을 저장할 수 없습니다." };
+inline constexpr Text startupFailed{
+    L"Other settings were saved. Windows startup could not be updated.",
+    L"其他设置已保存，但无法更新登录自启。", L"其他設定已儲存，但無法更新登入時啟動。",
+    L"ほかの設定は保存されました。サインイン時の起動設定を更新できませんでした。",
+    L"다른 설정은 저장되었지만 로그인 시 실행 설정을 업데이트할 수 없습니다." };
+inline constexpr Text themesFolderFailed{ L"Could not open the themes folder.", L"无法打开主题文件夹。", L"無法開啟佈景主題資料夾。", L"テーマフォルダーを開けませんでした。", L"테마 폴더를 열 수 없습니다." };
+inline constexpr Text closeLauncher{ L"Close ShiroLauncher", L"关闭 ShiroLauncher", L"關閉 ShiroLauncher", L"ShiroLauncher を閉じる", L"ShiroLauncher 닫기" };
+inline constexpr Text openSettings{ L"Settings (Ctrl+,)", L"设置 (Ctrl+,)", L"設定 (Ctrl+,)", L"設定 (Ctrl+,)", L"설정 (Ctrl+,)" };
+inline constexpr Text search{ L"Search apps…", L"搜索应用…", L"搜尋應用程式…", L"アプリを検索…", L"앱 검색…" };
+inline constexpr Text finding{ L"Finding apps…", L"正在查找应用…", L"正在尋找應用程式…", L"アプリを検出しています…", L"앱을 찾는 중…" };
+inline constexpr Text noApps{ L"No apps found", L"未找到应用", L"找不到應用程式", L"アプリが見つかりません", L"앱을 찾을 수 없음" };
+inline constexpr Text application{ L"Application", L"应用", L"應用程式", L"アプリ", L"앱" };
+inline constexpr Text launchFailed{ L"Windows could not open this shortcut.", L"Windows 无法打开此快捷方式。", L"Windows 無法開啟此捷徑。", L"Windows がこのショートカットを開けませんでした。", L"Windows에서 이 바로 가기를 열 수 없습니다." };
+inline constexpr Text windowFailed{ L"Unable to create the launcher window.", L"无法创建启动器窗口。", L"無法建立啟動器視窗。", L"ランチャーのウィンドウを作成できませんでした。", L"런처 창을 만들 수 없습니다." };
+inline constexpr Text indexFailed{ L"Unable to start the application index.", L"无法开始建立应用索引。", L"無法開始建立應用程式索引。", L"アプリのインデックス作成を開始できませんでした。", L"앱 인덱싱을 시작할 수 없습니다." };
+}

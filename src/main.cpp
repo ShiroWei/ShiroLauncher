@@ -87,6 +87,7 @@ public:
     }
 
     void ShowSettingsForRecovery() { Show(); OpenSettings(); }
+    I18n::Language Language() const { return settings_.language; }
 
     void StartIndex()
     {
@@ -183,7 +184,7 @@ private:
         SendMessageW(results_, WM_SETREDRAW, TRUE, 0);
         FitResultColumn();
         InvalidateRect(results_, nullptr, TRUE);
-        SetWindowTextW(empty_, indexComplete_ ? L"No apps found" : L"Finding apps…");
+        SetWindowTextW(empty_, (indexComplete_ ? I18n::noApps : I18n::finding)[Language()]);
         ResizeToQuery();
         ShowWindow(empty_, expanded_ && matches_.empty() ? SW_SHOWNA : SW_HIDE);
         ShowWindow(results_, matches_.empty() ? SW_HIDE : SW_SHOWNA);
@@ -217,7 +218,7 @@ private:
         if (launched)
             Hide();
         else
-            MessageBoxW(window_, L"Windows could not open this shortcut.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            MessageBoxW(window_, I18n::launchFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
         modal_ = false;
     }
 
@@ -230,6 +231,7 @@ private:
                 return ApplySettings(updated);
             }))
         {
+            ApplyLanguage();
             ApplyPalette();
             StartIcons();
         }
@@ -243,12 +245,12 @@ private:
             updated.hotkeyKey != settings_.hotkeyKey;
         const int newId = hotkeyId_ == 1 ? 2 : 1;
         if (changed && !RegisterHotKey(window_, newId, updated.hotkeyModifiers | MOD_NOREPEAT, updated.hotkeyKey))
-            return L"That shortcut could not be registered. Choose a different combination.";
+            return I18n::hotkeyUnavailable[updated.language];
         if (!SaveSettings(updated))
         {
             if (changed)
                 UnregisterHotKey(window_, newId);
-            return L"Could not save settings in Local AppData.";
+            return I18n::saveFailed[updated.language];
         }
         if (changed)
         {
@@ -309,17 +311,17 @@ private:
         results_ = CreateWindowExW(0, WC_LISTVIEWW, nullptr,
             WS_CHILD | LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS,
             0, 0, 0, 0, window_, nullptr, nullptr, nullptr);
-        close_ = CreateWindowExW(0, L"BUTTON", L"Close ShiroLauncher", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        close_ = CreateWindowExW(0, L"BUTTON", nullptr, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             0, 0, 0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(closeButtonId)), nullptr, nullptr);
-        settingsButton_ = CreateWindowExW(0, L"BUTTON", L"Settings (Ctrl+,)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        settingsButton_ = CreateWindowExW(0, L"BUTTON", nullptr, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             0, 0, 0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(settingsButtonId)), nullptr, nullptr);
-        empty_ = CreateWindowExW(0, L"STATIC", L"Finding apps…", WS_CHILD | SS_CENTER | SS_CENTERIMAGE,
+        empty_ = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | SS_CENTER | SS_CENTERIMAGE,
             0, 0, 0, 0, window_, nullptr, nullptr, nullptr);
         if (!edit_ || !results_ || !close_ || !settingsButton_ || !empty_)
             return false;
         ListView_SetExtendedListViewStyle(results_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         SendMessageW(edit_, EM_SETLIMITTEXT, 256, 0);
-        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Start typing…"));
+        ApplyLanguage();
         LVCOLUMNW column{};
         column.mask = LVCF_WIDTH;
         column.cx = 600;
@@ -327,6 +329,14 @@ private:
             return false;
         return SetWindowSubclass(edit_, ControlProc, 1, reinterpret_cast<DWORD_PTR>(this)) &&
                SetWindowSubclass(results_, ControlProc, 1, reinterpret_cast<DWORD_PTR>(this));
+    }
+
+    void ApplyLanguage() const
+    {
+        SetWindowTextW(close_, I18n::closeLauncher[Language()]);
+        SetWindowTextW(settingsButton_, I18n::openSettings[Language()]);
+        SetWindowTextW(empty_, (indexComplete_ ? I18n::noApps : I18n::finding)[Language()]);
+        SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(I18n::search[Language()]));
     }
 
     int Dip(int value) const
@@ -518,7 +528,7 @@ private:
         if (captionFont_)
             SelectObject(dc, captionFont_.get());
         SetTextColor(dc, palette_.subtitle);
-        DrawTextW(dc, L"Application", -1, &subtitle, textFlags);
+        DrawTextW(dc, I18n::application[Language()], -1, &subtitle, textFlags);
         if (selected && GetFocus() == results_)
         {
             InflateRect(&row, Dip(8), -Dip(3));
@@ -828,7 +838,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     LauncherWindow launcher;
     if (!launcher.Create(instance))
     {
-        MessageBoxW(nullptr, L"Unable to create the launcher window.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, I18n::windowFailed[launcher.Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
         return 1;
     }
     const bool hotkeyRegistered = launcher.RegisterShortcut();
@@ -838,7 +848,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
     catch (const std::exception&)
     {
-        MessageBoxW(nullptr, L"Unable to start the application index.", L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, I18n::indexFailed[launcher.Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
         return 1;
     }
 
