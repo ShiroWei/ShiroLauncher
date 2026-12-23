@@ -25,6 +25,15 @@ constexpr Palette dark{ true, RGB(32, 32, 32), RGB(32, 32, 32), RGB(69, 69, 69),
     RGB(50, 50, 50), RGB(249, 249, 249), RGB(96, 205, 255), RGB(173, 173, 173), RGB(173, 173, 173),
     RGB(57, 57, 57), RGB(195, 195, 195), RGB(58, 58, 58) };
 
+constexpr const wchar_t* backdropNames[]{ L"Solid", L"Mica", L"Acrylic" };
+
+bool HighContrast()
+{
+    HIGHCONTRASTW contrast{ sizeof(contrast) };
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+        (contrast.dwFlags & HCF_HIGHCONTRASTON);
+}
+
 std::filesystem::path DataFolder()
 {
     PWSTR raw = nullptr;
@@ -96,9 +105,7 @@ std::vector<std::wstring> ListThemes()
 
 Palette LauncherPalette(const std::wstring& theme)
 {
-    HIGHCONTRASTW highContrast{ sizeof(highContrast) };
-    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(highContrast), &highContrast, 0) &&
-        (highContrast.dwFlags & HCF_HIGHCONTRASTON))
+    if (HighContrast())
     {
         const auto background = GetSysColor(COLOR_WINDOW);
         const auto text = GetSysColor(COLOR_WINDOWTEXT);
@@ -141,6 +148,10 @@ Settings LoadSettings()
     if (folder.empty())
         return settings;
     const auto file = folder / L"Settings.ini";
+    const auto material = ReadValue(file, L"Launcher", L"Backdrop");
+    for (std::size_t i = 0; i < std::size(backdropNames); ++i)
+        if (SameName(material, backdropNames[i]))
+            settings.backdrop = static_cast<Settings::Backdrop>(i);
     const auto selected = ReadValue(file, L"Launcher", L"Theme", L"Light");
     for (const auto& name : ListThemes())
     {
@@ -176,6 +187,7 @@ bool SaveSettings(const Settings& settings)
     const auto file = folder / L"Settings.ini";
     const auto temporary = folder / (L"Settings-" + std::to_wstring(GetCurrentProcessId()) + L".tmp");
     const std::wstring content = L"\uFEFF[Launcher]\r\nTheme=" + settings.theme +
+        L"\r\nBackdrop=" + backdropNames[static_cast<int>(settings.backdrop)] +
         L"\r\nHideOnBlur=" + (settings.hideOnBlur ? L"1" : L"0") +
         L"\r\nClearOnHide=" + (settings.clearOnHide ? L"1" : L"0") +
         L"\r\nShowIcons=" + (settings.showIcons ? L"1" : L"0") +
@@ -252,6 +264,10 @@ struct DialogState
     const Settings& settings;
     const std::function<const wchar_t*(const Settings&)>& apply;
     Palette palette;
+    COLORREF card{};
+    COLORREF control{};
+    COLORREF surfaceColor{};
+    MARGINS frame{};
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> surface{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> field{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)> heading{ nullptr, DeleteObject };
@@ -259,14 +275,54 @@ struct DialogState
 
 constexpr UINT showSettingsDialog = WM_APP + 1;
 
+Settings::Backdrop SelectedBackdrop(HWND dialog)
+{
+    const auto index = SendDlgItemMessageW(dialog, IDC_BACKDROP, CB_GETCURSEL, 0, 0);
+    return index >= 0 && index < static_cast<LRESULT>(std::size(backdropNames))
+        ? static_cast<Settings::Backdrop>(index) : Settings::Backdrop::Solid;
+}
+
+COLORREF Blend(COLORREF color, COLORREF tint, int percent)
+{
+    const auto mix = [percent](int a, int b) { return (a * (100 - percent) + b * percent) / 100; };
+    return RGB(mix(GetRValue(color), GetRValue(tint)), mix(GetGValue(color), GetGValue(tint)),
+        mix(GetBValue(color), GetBValue(tint)));
+}
+
 void ApplyDialogTheme(HWND dialog, DialogState& state)
 {
     state.palette = LauncherPalette(SelectedTheme(dialog));
-    state.surface.reset(CreateSolidBrush(state.palette.background));
-    state.field.reset(CreateSolidBrush(state.palette.input));
+    const bool highContrast = HighContrast();
+    const auto material = highContrast ? Settings::Backdrop::Solid : SelectedBackdrop(dialog);
+    const DWM_SYSTEMBACKDROP_TYPE type = material == Settings::Backdrop::Mica ? DWMSBT_MAINWINDOW :
+        material == Settings::Backdrop::Acrylic ? DWMSBT_TRANSIENTWINDOW : DWMSBT_NONE;
+    const auto tint = RGB(255, 255, 255);
+    state.card = highContrast ? state.palette.input :
+        Blend(state.palette.input, tint, state.palette.dark ? 4 : 65);
+    state.control = highContrast ? state.palette.input :
+        Blend(state.card, tint, state.palette.dark ? 6 : 55);
     const BOOL useDark = state.palette.dark;
     DwmSetWindowAttribute(dialog, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, sizeof(useDark));
-    DwmSetWindowAttribute(dialog, DWMWA_CAPTION_COLOR, &state.palette.background, sizeof(COLORREF));
+    const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+    DwmSetWindowAttribute(dialog, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
+    const HRESULT backdropResult = DwmSetWindowAttribute(dialog, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type));
+    bool backdrop = SUCCEEDED(backdropResult) && type != DWMSBT_NONE;
+    // Keep GDI child controls outside the composited frame so their text stays opaque.
+    RECT gutter{ 0, 0, 12, 7 };
+    MapDialogRect(dialog, &gutter);
+    state.frame = backdrop ? MARGINS{ gutter.right, gutter.right, gutter.bottom, gutter.bottom } : MARGINS{};
+    if (FAILED(DwmExtendFrameIntoClientArea(dialog, &state.frame)))
+    {
+        state.frame = {};
+        backdrop = false;
+        const DWM_SYSTEMBACKDROP_TYPE none = DWMSBT_NONE;
+        DwmSetWindowAttribute(dialog, DWMWA_SYSTEMBACKDROP_TYPE, &none, sizeof(none));
+    }
+    state.surfaceColor = state.palette.background;
+    state.surface.reset(CreateSolidBrush(state.surfaceColor));
+    state.field.reset(CreateSolidBrush(state.card));
+    const COLORREF caption = backdrop ? DWMWA_COLOR_DEFAULT : state.palette.background;
+    DwmSetWindowAttribute(dialog, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
     DwmSetWindowAttribute(dialog, DWMWA_TEXT_COLOR, &state.palette.text, sizeof(COLORREF));
     DwmSetWindowAttribute(dialog, DWMWA_BORDER_COLOR, &state.palette.line, sizeof(COLORREF));
     RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
@@ -277,11 +333,26 @@ void DrawSurface(HDC dc, const RECT& bounds, COLORREF fill, COLORREF line, int r
     Drawing::RoundedRect(dc, bounds, fill, line, radius);
 }
 
+void FillSurface(HDC dc, const RECT& rect, COLORREF color)
+{
+    SetDCBrushColor(dc, color);
+    FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+}
+
+void DrawField(HDC dc, HWND control, const RECT& rect, const DialogState& state)
+{
+    FillSurface(dc, rect, state.card);
+    DrawSurface(dc, rect, state.control, GetFocus() == control ? state.palette.selectionIndicator : state.palette.line,
+        MulDiv(8, GetDpiForWindow(control), 96));
+}
+
 LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPARAM lparam,
     UINT_PTR id, DWORD_PTR reference)
 {
     if (message == WM_NCDESTROY)
         RemoveWindowSubclass(control, DrawHotkeyField, id);
+    if (message == WM_NCPAINT)
+        return 0;
     if (message != WM_PAINT && message != WM_PRINTCLIENT)
     {
         const LRESULT result = DefSubclassProc(control, message, wparam, lparam);
@@ -291,19 +362,14 @@ LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPAR
         return result;
     }
 
-    const auto& palette = reinterpret_cast<const DialogState*>(reference)->palette;
+    const auto& state = *reinterpret_cast<const DialogState*>(reference);
+    const auto& palette = state.palette;
     PAINTSTRUCT paint{};
     const HDC dc = message == WM_PAINT ? BeginPaint(control, &paint) : reinterpret_cast<HDC>(wparam);
     RECT rect{};
     GetClientRect(control, &rect);
     const int saved = SaveDC(dc);
-    SetDCBrushColor(dc, palette.input);
-    FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-    if (GetFocus() == control)
-    {
-        SetDCBrushColor(dc, palette.selectionIndicator);
-        FrameRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-    }
+    DrawField(dc, control, rect, state);
     const auto keys = SendMessageW(control, HKM_GETHOTKEY, 0, 0);
     const auto modifiers = HIBYTE(keys);
     std::wstring label;
@@ -323,6 +389,7 @@ LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPAR
     SetTextColor(dc, LOBYTE(keys) ? palette.searchText : palette.subtitle);
     SetBkMode(dc, TRANSPARENT);
     rect.left += MulDiv(8, GetDpiForWindow(control), 96);
+    rect.right -= MulDiv(8, GetDpiForWindow(control), 96);
     DrawTextW(dc, label.c_str(), -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     RestoreDC(dc, saved);
     if (message == WM_PAINT)
@@ -330,55 +397,79 @@ LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPAR
     return 0;
 }
 
-LRESULT CALLBACK DrawThemeArrow(HWND control, UINT message, WPARAM wparam, LPARAM lparam,
+LRESULT CALLBACK DrawComboField(HWND control, UINT message, WPARAM wparam, LPARAM lparam,
     UINT_PTR id, DWORD_PTR reference)
 {
     if (message == WM_NCDESTROY)
-        RemoveWindowSubclass(control, DrawThemeArrow, id);
-    const auto result = DefSubclassProc(control, message, wparam, lparam);
+        RemoveWindowSubclass(control, DrawComboField, id);
     if (message != WM_PAINT && message != WM_PRINTCLIENT)
+    {
+        const auto result = DefSubclassProc(control, message, wparam, lparam);
+        if (message == WM_SETFOCUS || message == WM_KILLFOCUS || message == CB_SETCURSEL ||
+            message == WM_KEYDOWN || message == WM_LBUTTONUP)
+            InvalidateRect(control, nullptr, FALSE);
         return result;
-    COMBOBOXINFO info{ sizeof(info) };
-    if (!GetComboBoxInfo(control, &info))
-        return result;
-    const HDC dc = message == WM_PAINT ? GetDC(control) : reinterpret_cast<HDC>(wparam);
-    if (!dc)
-        return result;
-    const auto& palette = reinterpret_cast<const DialogState*>(reference)->palette;
-    const auto& rect = info.rcButton;
-    DrawSurface(dc, rect, palette.input, palette.line, 0);
+    }
+    const auto& state = *reinterpret_cast<const DialogState*>(reference);
+    PAINTSTRUCT paint{};
+    const HDC dc = message == WM_PAINT ? BeginPaint(control, &paint) : reinterpret_cast<HDC>(wparam);
+    RECT rect{};
+    GetClientRect(control, &rect);
     const int saved = SaveDC(dc);
-    SelectObject(dc, GetStockObject(DC_PEN));
-    SetDCPenColor(dc, palette.buttonText);
-    const int x = (rect.left + rect.right) / 2;
+    DrawField(dc, control, rect, state);
+    const auto dpi = GetDpiForWindow(control);
+    const int inset = MulDiv(8, dpi, 96);
+    const int x = rect.right - MulDiv(13, dpi, 96);
     const int y = (rect.top + rect.bottom) / 2;
-    const int size = MulDiv(4, GetDpiForWindow(control), 96);
+    const int size = MulDiv(4, dpi, 96);
+    wchar_t label[256]{};
+    GetWindowTextW(control, label, static_cast<int>(std::size(label)));
+    const auto font = SendMessageW(control, WM_GETFONT, 0, 0);
+    if (font)
+        SelectObject(dc, reinterpret_cast<HFONT>(font));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, state.palette.text);
+    RECT text{ rect.left + inset, rect.top, x - inset, rect.bottom };
+    DrawTextW(dc, label, -1, &text, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, GetStockObject(DC_PEN));
+    SetDCPenColor(dc, state.palette.buttonText);
     MoveToEx(dc, x - size, y - size / 2, nullptr);
     LineTo(dc, x, y + size / 2);
     LineTo(dc, x + size, y - size / 2);
     RestoreDC(dc, saved);
     if (message == WM_PAINT)
-        ReleaseDC(control, dc);
-    return result;
+        EndPaint(control, &paint);
+    return 0;
 }
 
 void PaintSettings(HWND dialog, const DialogState& state)
 {
     PAINTSTRUCT paint{};
     const HDC dc = BeginPaint(dialog, &paint);
-    FillRect(dc, &paint.rcPaint, state.surface.get());
-    RECT appearance{ 16, 31, 284, 78 };
-    RECT interaction{ 16, 103, 284, 215 };
+    RECT content{};
+    GetClientRect(dialog, &content);
+    if (state.frame.cyTopHeight)
+    {
+        FillRect(dc, &paint.rcPaint, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        content.left += state.frame.cxLeftWidth;
+        content.right -= state.frame.cxRightWidth;
+        content.top += state.frame.cyTopHeight;
+        content.bottom -= state.frame.cyBottomHeight;
+    }
+    FillRect(dc, &content, state.surface.get());
+    RECT appearance{ 16, 31, 284, 101 };
+    RECT interaction{ 16, 126, 284, 238 };
     MapDialogRect(dialog, &appearance);
     MapDialogRect(dialog, &interaction);
     const int radius = MulDiv(12, GetDpiForWindow(dialog), 96);
-    DrawSurface(dc, appearance, state.palette.input, state.palette.line, radius);
-    DrawSurface(dc, interaction, state.palette.input, state.palette.line, radius);
+    DrawSurface(dc, appearance, state.card, state.palette.line, radius);
+    DrawSurface(dc, interaction, state.card, state.palette.line, radius);
     EndPaint(dialog, &paint);
 }
 
-void DrawSettingsItem(const DRAWITEMSTRUCT& item, const Palette& palette)
+void DrawSettingsItem(const DRAWITEMSTRUCT& item, const DialogState& state)
 {
+    const auto& palette = state.palette;
     const HDC dc = item.hDC;
     const int saved = SaveDC(dc);
     const bool combo = item.CtlType == ODT_COMBOBOX;
@@ -394,28 +485,32 @@ void DrawSettingsItem(const DRAWITEMSTRUCT& item, const Palette& palette)
 
     RECT rect = item.rcItem;
     const int radius = MulDiv(8, GetDpiForWindow(item.hwndItem), 96);
-    const auto fill = selected ? palette.selection : palette.input;
-    DrawSurface(dc, rect, fill, combo ? fill : palette.line, combo ? 0 : radius);
+    const auto fill = selected ? palette.selection : state.control;
+    if (!combo)
+        FillSurface(dc, rect, item.CtlID == IDC_THEMES_FOLDER ? state.card : state.surfaceColor);
+    if (combo)
+        FillSurface(dc, rect, fill);
+    else
+        DrawSurface(dc, rect, fill, palette.line, radius);
     if (combo)
         rect.left += radius;
+    if (!combo && (item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT))
+    {
+        DrawSurface(dc, item.rcItem, fill, palette.selectionIndicator, radius);
+    }
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, selected ? palette.selectedText : palette.text);
     DrawTextW(dc, text, -1, &rect, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS |
         (combo ? DT_LEFT | DT_NOPREFIX : DT_CENTER));
-    if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT))
-    {
-        rect = item.rcItem;
-        InflateRect(&rect, -3, -3);
-        DrawFocusRect(dc, &rect);
-    }
     RestoreDC(dc, saved);
 }
 
-LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const Palette& palette)
+LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const DialogState& state)
 {
     if (item.dwDrawStage != CDDS_PREPAINT)
         return CDRF_DODEFAULT;
     const HDC dc = item.hdc;
+    const auto& palette = state.palette;
     const HWND button = item.hdr.hwndFrom;
     const UINT dpi = GetDpiForWindow(button);
     const auto dip = [dpi](int size) { return MulDiv(size, dpi, 96); };
@@ -430,13 +525,13 @@ LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const Palette& palette)
     {
         const auto fill = item.uItemState & (CDIS_HOT | CDIS_SELECTED) ? palette.selection : palette.selectionIndicator;
         const auto luminance = 299 * GetRValue(fill) + 587 * GetGValue(fill) + 114 * GetBValue(fill);
-        DrawSurface(dc, item.rc, fill, fill, dip(8));
+        FillSurface(dc, item.rc, state.surfaceColor);
+        DrawSurface(dc, item.rc, fill, focused ? palette.text : fill, dip(8));
         SetTextColor(dc, luminance > 145000 ? RGB(0, 0, 0) : RGB(255, 255, 255));
     }
     else
     {
-        SetDCBrushColor(dc, palette.input);
-        FillRect(dc, &item.rc, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        FillSurface(dc, item.rc, state.card);
         const int center = (label.top + label.bottom) / 2;
         RECT track{ label.left + dip(1), center - dip(8), label.left + dip(31), center + dip(8) };
         COLORREF fill = checked && enabled ? palette.selectionIndicator : palette.results;
@@ -455,7 +550,7 @@ LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const Palette& palette)
     GetWindowTextW(button, text, static_cast<int>(std::size(text)));
     SetBkMode(dc, TRANSPARENT);
     DrawTextW(dc, text, -1, &label, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | (primary ? DT_CENTER : DT_LEFT));
-    if (focused && !(SendMessageW(button, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
+    if (!primary && focused && !(SendMessageW(button, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
     {
         RECT outline = item.rc;
         InflateRect(&outline, -2, -2);
@@ -473,6 +568,9 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         const auto& settings = state.settings;
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
         FillThemes(dialog, settings.theme);
+        for (const auto* name : backdropNames)
+            SendDlgItemMessageW(dialog, IDC_BACKDROP, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+        SendDlgItemMessageW(dialog, IDC_BACKDROP, CB_SETCURSEL, static_cast<WPARAM>(settings.backdrop), 0);
         CheckDlgButton(dialog, IDC_HIDE_ON_BLUR, settings.hideOnBlur ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dialog, IDC_CLEAR_ON_HIDE, settings.clearOnHide ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(dialog, IDC_SHOW_ICONS, settings.showIcons ? BST_CHECKED : BST_UNCHECKED);
@@ -499,8 +597,14 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             }
         }
         ApplyDialogTheme(dialog, state);
-        SetWindowSubclass(GetDlgItem(dialog, IDC_HOTKEY), DrawHotkeyField, 1, reinterpret_cast<DWORD_PTR>(&state));
-        SetWindowSubclass(GetDlgItem(dialog, IDC_THEME), DrawThemeArrow, 1, reinterpret_cast<DWORD_PTR>(&state));
+        const HWND hotkey = GetDlgItem(dialog, IDC_HOTKEY);
+        SetWindowSubclass(hotkey, DrawHotkeyField, 1, reinterpret_cast<DWORD_PTR>(&state));
+        SetWindowLongPtrW(hotkey, GWL_EXSTYLE, GetWindowLongPtrW(hotkey, GWL_EXSTYLE) &
+            ~(WS_EX_CLIENTEDGE | WS_EX_STATICEDGE));
+        SetWindowPos(hotkey, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        for (const int id : { IDC_THEME, IDC_BACKDROP })
+            SetWindowSubclass(GetDlgItem(dialog, id), DrawComboField, 1, reinterpret_cast<DWORD_PTR>(&state));
         PostMessageW(dialog, showSettingsDialog, 0, 0);
         return TRUE;
     }
@@ -511,7 +615,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         return TRUE;
     }
     auto* visual = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
-    if (message == WM_MEASUREITEM && wparam == IDC_THEME)
+    if (message == WM_MEASUREITEM && (wparam == IDC_THEME || wparam == IDC_BACKDROP))
     {
         auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
         RECT size{ 0, 0, 0, 16 };
@@ -526,8 +630,12 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         case WM_PAINT:
             PaintSettings(dialog, *visual);
             return TRUE;
+        case WM_ERASEBKGND:
+            return TRUE;
         case WM_SETTINGCHANGE:
         case WM_SYSCOLORCHANGE:
+        case WM_DWMCOMPOSITIONCHANGED:
+        case WM_DPICHANGED:
             ApplyDialogTheme(dialog, *visual);
             break;
         case WM_CTLCOLORDLG:
@@ -542,11 +650,11 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             const bool heading = id == IDC_APPEARANCE_HEADING || id == IDC_INTERACTION_HEADING;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, visual->palette.text);
-            SetBkColor(dc, heading ? visual->palette.background : visual->palette.input);
+            SetBkColor(dc, heading ? visual->surfaceColor : visual->card);
             return reinterpret_cast<INT_PTR>(heading ? visual->surface.get() : visual->field.get());
         }
         case WM_DRAWITEM:
-            DrawSettingsItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam), visual->palette);
+            DrawSettingsItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam), *visual);
             return TRUE;
         case WM_NOTIFY:
         {
@@ -556,7 +664,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
                 header.idFrom == IDC_START_WITH_WINDOWS))
             {
                 const auto& item = *reinterpret_cast<const NMCUSTOMDRAW*>(lparam);
-                SetWindowLongPtrW(dialog, DWLP_MSGRESULT, DrawSettingsButton(item, visual->palette));
+                SetWindowLongPtrW(dialog, DWLP_MSGRESULT, DrawSettingsButton(item, *visual));
                 return TRUE;
             }
             break;
@@ -587,7 +695,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             IsDlgButtonChecked(dialog, IDC_HIDE_ON_BLUR) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
-            modifiers, key
+            modifiers, key, SelectedBackdrop(dialog)
         };
         if (const auto error = state.apply(updated))
         {
@@ -618,6 +726,10 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         if (HIWORD(wparam) == CBN_DROPDOWN)
             FillThemes(dialog, SelectedTheme(dialog));
         else if (HIWORD(wparam) == CBN_SELCHANGE)
+            ApplyDialogTheme(dialog, *visual);
+        return TRUE;
+    case IDC_BACKDROP:
+        if (HIWORD(wparam) == CBN_SELCHANGE)
             ApplyDialogTheme(dialog, *visual);
         return TRUE;
     case IDC_THEMES_FOLDER:

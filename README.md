@@ -22,6 +22,8 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 `[Colors]` 中的每项使用 `#RRGGBB`，可独立修改窗口、搜索框、结果列表、选中态、空状态、副标题和按钮。省略或填写无效颜色时，使用 `[Theme]` 中 `Base=Light` 或 `Base=Dark` 的默认值。其他应用的主题需要把颜色映射到这些键。Windows 高对比度开启时，启动器使用系统配色。
 
+设置页的 **Material** 可选 Solid（纯色）、Mica（云母）或 Acrylic（亚克力毛玻璃）。材质在设置窗口的标题栏和边缘实时预览，点 **Save** 后记住选择。Mica 和 Acrylic 使用 Windows 11 22H2 或更新版本的系统背景材质。Windows 的透明效果和高对比度设置会影响实际效果。
+
 ## 构建
 
 使用 Visual Studio 2026 C++ x64 开发工具（MSVC v145）与 Windows SDK 10.0.26100.0。在 Visual Studio 中打开 `ShiroLauncher.sln`，或在 x64 Native Tools 命令提示符运行：
