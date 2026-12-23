@@ -23,6 +23,7 @@ constexpr int settingsButtonId = 102;
 constexpr UINT hideOnBlur = WM_APP + 2;
 constexpr UINT iconsReady = WM_APP + 3;
 constexpr UINT shellIconListReady = WM_APP + 4;
+constexpr UINT settingsClosed = WM_APP + 5;
 constexpr int searchHeight = 64;
 constexpr int resultTop = 76;
 constexpr int resultHeight = 48;
@@ -226,10 +227,7 @@ private:
             StartIcons();
         }
         modal_ = false;
-        if (GetForegroundWindow() == window_)
-            SetFocus(edit_);
-        else if (settings_.hideOnBlur)
-            Hide();
+        PostMessageW(window_, settingsClosed, 0, 0);
     }
 
     void StartIcons()
@@ -587,6 +585,11 @@ private:
         {
         case WM_NCCALCSIZE:
             return 0;
+        case WM_NCACTIVATE:
+            // Keep activation bookkeeping without painting a standard frame over our panel.
+            return DefWindowProcW(window_, message, wparam, -1);
+        case WM_NCPAINT:
+            return 0;
         case WM_CREATE:
             if (!CreateControls())
                 return -1;
@@ -649,6 +652,15 @@ private:
             return 0;
         case hideOnBlur:
             if (settings_.hideOnBlur && !modal_ && GetForegroundWindow() != window_)
+                Hide();
+            return 0;
+        case settingsClosed:
+            if (GetForegroundWindow() == window_)
+            {
+                SetFocus(edit_);
+                RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+            }
+            else if (settings_.hideOnBlur)
                 Hide();
             return 0;
         case WM_COMMAND:

@@ -10,6 +10,8 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 每次启动时建立内存索引，图标随后在后台加载。安装或删除应用后，可重新启动 ShiroLauncher 刷新索引。
 
+中文应用名可用全拼或首字母搜索。例如用 `weixin`、`wei xin` 或 `wx` 查找「微信」。拼音由 Windows 自带的 ICU 生成，多音字使用系统给出的读音。缺少相应 ICU 功能的系统仍可按应用原名搜索。
+
 ## 主题
 
 内置 Light 和 Dark。要创建自定义主题，复制 [Light.ini](themes/Light.ini) 或 [Dark.ini](themes/Dark.ini)，以新文件名放到 `%LOCALAPPDATA%\ShiroLauncher\Themes`。设置里有打开该目录的按钮。文件名会出现在主题下拉列表。

@@ -1,15 +1,111 @@
 #include "WindowsApps.h"
 
 #include <windows.h>
+#include <icu.h>
 #include <shlobj.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <memory>
 #include <optional>
+#include <span>
 
 namespace
 {
+bool IsRomanLetterOrDigit(wchar_t c)
+{
+    return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+        (c >= L'0' && c <= L'9');
+}
+
+class PinyinIndex
+{
+public:
+    PinyinIndex()
+    {
+        if (!library_)
+            return;
+
+        const auto open = Function<decltype(&utrans_openU)>("utrans_openU");
+        close_ = Function<decltype(&utrans_close)>("utrans_close");
+        convert_ = Function<decltype(&utrans_transUChars)>("utrans_transUChars");
+        if (!open || !close_ || !convert_)
+            return;
+
+        constexpr std::u16string_view id = u"Shiro-Pinyin";
+        // ICU on Windows can read 音乐 as yin le, which breaks common music app searches.
+        constexpr std::u16string_view rules = u"音乐 > ' yin yue '; :: Han-Latin; :: Latin-ASCII;";
+        const std::basic_string<UChar> name(id.begin(), id.end());
+        const std::basic_string<UChar> conversion(rules.begin(), rules.end());
+        UErrorCode status = U_ZERO_ERROR;
+        transliterator_ = open(name.c_str(), -1, UTRANS_FORWARD, conversion.c_str(), -1, nullptr, &status);
+        if (U_FAILURE(status) && transliterator_)
+        {
+            close_(transliterator_);
+            transliterator_ = nullptr;
+        }
+    }
+
+    PinyinIndex(const PinyinIndex&) = delete;
+    PinyinIndex& operator=(const PinyinIndex&) = delete;
+    ~PinyinIndex()
+    {
+        if (transliterator_)
+            close_(transliterator_);
+    }
+
+    void AddAliases(WindowsApp& app) const
+    {
+        if (!transliterator_ || !std::ranges::any_of(app.name, [](wchar_t c) {
+                return c == 0x3007 || (c >= 0x3400 && c <= 0x9FFF) ||
+                    (c >= 0xD840 && c <= 0xD8FF) || (c >= 0xF900 && c <= 0xFAFF);
+            }))
+            return;
+
+        // A shortcut filename is at most 255 UTF-16 units. Leave room for each syllable.
+        std::array<UChar, 4096> buffer;
+        if (app.name.size() >= buffer.size())
+            return;
+        std::ranges::copy(app.name, buffer.begin());
+        int length = static_cast<int>(app.name.size());
+        int limit = length;
+        UErrorCode status = U_ZERO_ERROR;
+        convert_(transliterator_, buffer.data(), &length, static_cast<int>(buffer.size()), 0, &limit, &status);
+        if (U_FAILURE(status))
+            return;
+
+        bool startsToken = true;
+        for (const UChar unit : std::span(buffer).first(static_cast<std::size_t>(length)))
+        {
+            const auto c = static_cast<wchar_t>(unit);
+            if (!IsRomanLetterOrDigit(c))
+            {
+                startsToken = true;
+                continue;
+            }
+            app.pinyin += c;
+            if (startsToken)
+                app.pinyinInitials += c;
+            startsToken = false;
+        }
+    }
+
+private:
+    template<class T>
+    T Function(const char* name) const
+    {
+        return std::bit_cast<T>(GetProcAddress(library_.get(), name));
+    }
+
+    // Older Windows builds may have no ICU. Ordinary name matching still works there.
+    std::unique_ptr<std::remove_pointer_t<HMODULE>, decltype(&FreeLibrary)>
+        library_{ LoadLibraryExW(L"icu.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), FreeLibrary };
+    decltype(&utrans_close) close_{};
+    decltype(&utrans_transUChars) convert_{};
+    UTransliterator* transliterator_{};
+};
+
 std::filesystem::path ProgramsFolder(REFKNOWNFOLDERID id)
 {
     PWSTR raw = nullptr;
@@ -108,6 +204,16 @@ std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop)
     apps.erase(std::unique(apps.begin(), apps.end(), [](const WindowsApp& left, const WindowsApp& right) {
         return Equals(left.shortcut.native(), right.shortcut.native());
     }), apps.end());
+    if (!stop.stop_requested())
+    {
+        const PinyinIndex pinyin;
+        for (auto& app : apps)
+        {
+            if (stop.stop_requested())
+                break;
+            pinyin.AddAliases(app);
+        }
+    }
     return apps;
 }
 
@@ -116,6 +222,17 @@ std::vector<std::size_t> SearchWindowsApps(const std::vector<WindowsApp>& apps, 
     const auto start = query.find_first_not_of(L" \t\u3000");
     query = start == std::wstring_view::npos ? std::wstring_view{} :
         query.substr(start, query.find_last_not_of(L" \t\u3000") - start + 1);
+    std::wstring romanQuery;
+    for (const wchar_t c : query)
+    {
+        if (IsRomanLetterOrDigit(c))
+            romanQuery += c;
+        else if (std::wstring_view(L" \t\u3000'-").find(c) == std::wstring_view::npos)
+        {
+            romanQuery.clear();
+            break;
+        }
+    }
 
     struct Result
     {
@@ -125,8 +242,28 @@ std::vector<std::size_t> SearchWindowsApps(const std::vector<WindowsApp>& apps, 
     std::vector<Result> ranked;
     for (std::size_t i = 0; i < apps.size(); ++i)
     {
-        if (const auto match = Rank(apps[i].name, query))
+        const auto& app = apps[i];
+        const auto match = Rank(app.name, query);
+        if (match && match->tier < 4)
             ranked.push_back({ *match, i });
+        else
+        {
+            std::optional<Match> alias;
+            if (!romanQuery.empty() && !app.pinyin.empty())
+            {
+                const auto full = Rank(app.pinyin, romanQuery);
+                const auto initials = Rank(app.pinyinInitials, romanQuery);
+                if (full && full->tier < 4)
+                    alias = Match{ 4 + full->tier * 2, full->offset };
+                if (initials && initials->tier < 4 &&
+                    (!alias || 5 + initials->tier * 2 < alias->tier))
+                    alias = Match{ 5 + initials->tier * 2, initials->offset };
+            }
+            if (alias)
+                ranked.push_back({ *alias, i });
+            else if (match)
+                ranked.push_back({ { 12, match->offset }, i });
+        }
     }
 
     const auto limit = (std::min)(ranked.size(), std::size_t{ 100 });

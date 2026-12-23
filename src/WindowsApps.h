@@ -10,6 +10,8 @@ struct WindowsApp
 {
     std::wstring name;
     std::filesystem::path shortcut;
+    std::wstring pinyin;
+    std::wstring pinyinInitials;
 };
 
 std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop);
