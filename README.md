@@ -6,7 +6,7 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 从 `out\x64\Release\ShiroLauncher.exe` 启动。按 `Alt+Space` 唤出搜索条，输入后展开应用结果。用方向键选择，按 `Enter` 或双击启动。再次按快捷键或按 `Esc` 隐藏窗口。点关闭按钮退出进程。
 
-点齿轮或按 `Ctrl+,` 打开设置。可以切换主题，并设置失焦隐藏、隐藏时清空搜索及显示应用图标。这三项行为默认开启。设置保存在 `%LOCALAPPDATA%\ShiroLauncher\Settings.ini`。
+点齿轮或按 `Ctrl+,` 打开设置。左侧 **Appearance** 管理主题和材质，**Interaction** 管理热键、失焦隐藏、隐藏时清空搜索、应用图标和登录自启。失焦隐藏、清空搜索和应用图标默认开启。点 **Save changes** 后，设置保存在 `%LOCALAPPDATA%\ShiroLauncher\Settings.ini`。
 
 勾选 **Start ShiroLauncher when I sign in** 并保存，可在当前用户登录 Windows 后自动启动。默认关闭。自启使用勾选时运行的 EXE 路径，移动 EXE 后请重新关闭并开启此选项。
 
@@ -22,7 +22,7 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 `[Colors]` 中的每项使用 `#RRGGBB`，可独立修改窗口、搜索框、结果列表、选中态、空状态、副标题和按钮。省略或填写无效颜色时，使用 `[Theme]` 中 `Base=Light` 或 `Base=Dark` 的默认值。其他应用的主题需要把颜色映射到这些键。Windows 高对比度开启时，启动器使用系统配色。
 
-设置页的 **Material** 可选 Solid（纯色）、Mica（云母）或 Acrylic（亚克力毛玻璃）。材质在设置窗口的标题栏和边缘实时预览，点 **Save** 后记住选择。Mica 和 Acrylic 使用 Windows 11 22H2 或更新版本的系统背景材质。Windows 的透明效果和高对比度设置会影响实际效果。
+设置页的 **Material** 可选 Solid（纯色）、Mica（云母）或 Acrylic（亚克力毛玻璃）。材质在设置窗口的标题栏和边缘实时预览。Mica 和 Acrylic 使用 Windows 11 22H2 或更新版本的系统背景材质。Windows 的透明效果和高对比度设置会影响实际效果。
 
 ## 构建
 
