@@ -12,6 +12,8 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 在 **Hotkey** 输入框按下新的组合键并保存。支持 Alt、Ctrl、Shift 中至少一个修饰键。新热键注册成功后立即生效。
 
+在 **Appearance → Language** 可选择 English、简体中文、繁體中文、日本語或 한국어。首次使用跟随 Windows 显示语言，保存后记住选择。单条翻译缺失时显示英文。新增界面文案时，在 `src/Strings.h` 中提供英文和中文，暂缺的译文可以留空。
+
 每次启动时建立内存索引，图标随后在后台加载。安装或删除应用后，可重新启动 ShiroLauncher 刷新索引。
 
 中文应用名可用全拼或首字母搜索。例如用 `weixin`、`wei xin` 或 `wx` 查找「微信」。拼音由 Windows 自带的 ICU 生成，多音字使用系统给出的读音。缺少相应 ICU 功能的系统仍可按应用原名搜索。

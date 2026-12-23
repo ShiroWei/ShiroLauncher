@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "Strings.h"
 
 struct Palette
 {
@@ -38,6 +39,7 @@ struct Settings
     UINT hotkeyModifiers = MOD_ALT;
     UINT hotkeyKey = VK_SPACE;
     Backdrop backdrop = Backdrop::Solid;
+    I18n::Language language = I18n::Language::English;
 };
 
 std::filesystem::path ThemesFolder();
