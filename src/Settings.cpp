@@ -12,15 +12,15 @@
 
 namespace
 {
-constexpr Palette light{ false, RGB(248, 249, 252), RGB(255, 255, 255), RGB(218, 225, 237),
-    RGB(25, 36, 57), RGB(54, 104, 221), RGB(248, 249, 252), RGB(25, 36, 57),
-    RGB(228, 237, 255), RGB(22, 52, 111), RGB(78, 93, 118), RGB(78, 93, 118),
-    RGB(218, 225, 237), RGB(78, 93, 118), RGB(228, 237, 255) };
+constexpr Palette light{ false, RGB(243, 243, 243), RGB(243, 243, 243), RGB(197, 197, 197),
+    RGB(27, 27, 27), RGB(97, 97, 97), RGB(243, 243, 243), RGB(27, 27, 27),
+    RGB(229, 229, 229), RGB(27, 27, 27), RGB(0, 103, 192), RGB(97, 97, 97), RGB(97, 97, 97),
+    RGB(218, 218, 218), RGB(91, 91, 91), RGB(224, 224, 224) };
 
-constexpr Palette dark{ true, RGB(23, 27, 36), RGB(33, 39, 51), RGB(55, 66, 85),
-    RGB(238, 243, 252), RGB(140, 174, 255), RGB(23, 27, 36), RGB(235, 240, 251),
-    RGB(45, 62, 98), RGB(226, 236, 255), RGB(163, 175, 196), RGB(163, 175, 196),
-    RGB(54, 64, 82), RGB(183, 197, 222), RGB(45, 62, 98) };
+constexpr Palette dark{ true, RGB(32, 32, 32), RGB(32, 32, 32), RGB(69, 69, 69),
+    RGB(249, 249, 249), RGB(173, 173, 173), RGB(32, 32, 32), RGB(249, 249, 249),
+    RGB(50, 50, 50), RGB(249, 249, 249), RGB(96, 205, 255), RGB(173, 173, 173), RGB(173, 173, 173),
+    RGB(57, 57, 57), RGB(195, 195, 195), RGB(58, 58, 58) };
 
 std::filesystem::path DataFolder()
 {
@@ -101,7 +101,7 @@ Palette LauncherPalette(const std::wstring& theme)
         const auto text = GetSysColor(COLOR_WINDOWTEXT);
         const auto highlight = GetSysColor(COLOR_HIGHLIGHT);
         return { false, background, background, text, text, text, background, text, highlight,
-            GetSysColor(COLOR_HIGHLIGHTTEXT), text, text, text, text, highlight };
+            GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HIGHLIGHTTEXT), text, text, text, text, highlight };
     }
     if (SameName(theme, L"Dark"))
         return dark;
@@ -120,8 +120,10 @@ Palette LauncherPalette(const std::wstring& theme)
         { L"SearchBorder", &Palette::line }, { L"SearchText", &Palette::searchText },
         { L"SearchIcon", &Palette::accent }, { L"ResultsBackground", &Palette::results },
         { L"ResultText", &Palette::text }, { L"SelectedBackground", &Palette::selection },
-        { L"SelectedText", &Palette::selectedText }, { L"EmptyText", &Palette::emptyText },
-        { L"FooterText", &Palette::footerText }, { L"Divider", &Palette::divider },
+        { L"SelectedText", &Palette::selectedText }, { L"SelectionIndicator", &Palette::selectionIndicator },
+        { L"EmptyText", &Palette::emptyText },
+        { L"FooterText", &Palette::subtitle }, { L"SubtitleText", &Palette::subtitle },
+        { L"Divider", &Palette::divider },
         { L"ButtonText", &Palette::buttonText }, { L"ButtonPressed", &Palette::buttonPressed }
     };
     for (const auto& [key, field] : keys)
