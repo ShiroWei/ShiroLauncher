@@ -1,26 +1,33 @@
 # ShiroLauncher
 
-ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出，输入应用名、拼音或命令，打开本地应用和常用网页，也可以直接查看译文。
+ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出，就能**搜应用、搜用户目录里的文件、在线翻译、打开常用网页**。
 
-![搜索 Monkeytype，结果显示站点图标和网页应用标记](docs/screenshots/web-result.png)
+## 搜应用
 
-## 可以这样试
+直接输入应用名，按回车打开。中文应用支持拼音和首字母，例如输入 `weixin` 或 `wx` 找微信。右键结果可以打开、以管理员身份运行、在资源管理器中定位或复制路径。
 
-| 输入或操作 | 效果 |
-| --- | --- |
-| `weixin` 或 `wx` | 用拼音或首字母查找已安装的微信。 |
-| `f .codex` | 在当前 Windows 用户目录里找文件或文件夹，包括隐藏项。 |
-| `w happy->ja` | 停打后自动译成日语，按回车复制。默认使用免密钥的 MyMemory。 |
-| `ChatGPT` 或 `monkeytype` | 选中「网页应用」，回车在独立窗口打开。 |
-| 右键应用结果 | 打开、以管理员身份运行、定位文件或复制路径。 |
+<img src="docs/screenshots/result-menu.png" alt="深色圆角右键菜单" width="208">
+
+## 搜用户目录里的文件
+
+输入 `f` 加空格和名称，例如 `f .codex`，查找当前 Windows 用户目录下的文件和文件夹，包含隐藏项。回车打开选中的结果。
+
+## 在线翻译
+
+输入 `w happy`，停打后自动显示译文，回车复制。`w happy->ja` 可以指定译成日语。默认用免密钥的 MyMemory，也可以配置自己的 DeepSeek API 密钥。
 
 ![输入 w happy 到日语的命令后显示译文「うれしい」](docs/screenshots/translation.png)
 
+## 打开常用网页
+
+搜索 `ChatGPT`、`DeepSeek` 或 `monkeytype`，选中「网页应用」，回车在独立窗口打开。内置入口还包括 Claude、Gemini、豆包、通义千问、Kimi、腾讯元宝、To Do、OneNote 和 Keybr。
+
+![搜索 Monkeytype，结果显示站点图标和网页应用标记](docs/screenshots/web-result.png)
+
 ## 界面预览
 
-圆角右键菜单跟随当前主题。双栏设置可调整热键、登录自启、配色、窗口材质和五种界面语言。
+双栏设置可调整热键、登录自启、配色、窗口材质和五种界面语言。
 
-<img src="docs/screenshots/result-menu.png" alt="深色圆角右键菜单" width="208">
 <img src="docs/screenshots/settings.png" alt="简体中文双栏设置页" width="450">
 
 ## 使用
