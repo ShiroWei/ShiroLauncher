@@ -1,6 +1,7 @@
 #pragma once
 
 #define IDD_SETTINGS 201
+#define IDI_SHIROLAUNCHER 101
 #define IDC_THEME 1001
 #define IDC_HIDE_ON_BLUR 1002
 #define IDC_CLEAR_ON_HIDE 1003
