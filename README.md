@@ -41,8 +41,14 @@ msbuild ShiroLauncher.sln /t:Build /p:Configuration=Release /p:Platform=x64
 
 运行需要支持每显示器 DPI 感知 V2 的 x64 Windows。Release 使用静态 MSVC CRT，运行时调用 Windows 自带组件。
 
-## 来源
+## 鸣谢与来源
 
-PowerToys Run 的窗口交互及 Program 插件的应用发现和启动行为是首版设计参考。本工程的实现使用 Windows 公共 API，未复制 PowerToys 源文件。[PowerToys v0.102.0](https://github.com/microsoft/PowerToys/tree/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher)
+| 项目 | 参考的设计 | 本项目的实现与许可边界 |
+| --- | --- | --- |
+| [PowerToys Run v0.102.0](https://github.com/microsoft/PowerToys/tree/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher) | 热键搜索窗口、Program 插件的应用发现和启动行为、用关键词进入文件搜索。 | 使用 Windows 公共 API 独立实现。上游 Launcher 为 [MIT](https://github.com/microsoft/PowerToys/blob/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher/LICENSE)。 |
+| [YYZTools](https://github.com/jearry/yyzTools) | 从启动器直接搜索本地文件和文件夹的产品交互。 | 文件搜索使用 Win32 枚举独立实现。YYZTools 的命令面板和文件索引引擎属于专有组件，[MIT 条款仅适用于列出的开源目录](https://github.com/jearry/yyzTools/blob/ae8680e982143d8256989440c215f9344cf031fa/LICENSE)。 |
+| [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator/tree/c1e289ff41737d939cd9893c169e6f81f7ff52bd) | 翻译的 `->ja` 等目标语种后缀和回车复制。 | 命令解析、结果展示和 DeepSeek 请求均在本工程实现。上游项目为 [MIT](https://github.com/N0I0C0K/PowerTranslator/blob/c1e289ff41737d939cd9893c169e6f81f7ff52bd/LICENSE)。 |
 
-翻译命令的目标语种后缀和回车复制交互参考了 [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator)。
+**直接复用记录**　当前实现未引入上述项目的源码、二进制或美术素材。若以后复制或移植 MIT 代码，应记录原仓库、提交、文件、改动范围，随副本或实质性部分保留适用的版权声明和完整许可文本，并核对第三方通知。专有组件只有在取得相应授权后才能复用。
+
+**运行依赖**　启动器使用 Windows SDK 和 Windows 系统组件，包括用于 HTTP 请求的 WinHTTP、用于 JSON 的 Windows.Data.Json 和用于保存在本机的密钥保护的 DPAPI。翻译调用 [DeepSeek 官方 API](https://api-docs.deepseek.com/)，服务使用条件由提供方规定。上游源码的许可证与在线服务的使用权限各自适用。
