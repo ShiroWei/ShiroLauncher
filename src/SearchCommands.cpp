@@ -79,7 +79,7 @@ struct JsonApartment
 };
 }
 
-std::vector<FileResult> FindProfileFiles(std::wstring_view query, std::stop_token stop)
+static std::vector<FileResult> FindProfileFiles(std::wstring_view query, std::stop_token stop)
 {
     if (query.empty())
         return {};
@@ -132,6 +132,20 @@ std::vector<FileResult> FindProfileFiles(std::wstring_view query, std::stop_toke
                 return results;
             results.push_back(std::move(result));
         }
+    return results;
+}
+
+std::vector<FileResult> FindFiles(std::wstring_view query, std::stop_token stop)
+{
+    auto results = FindIndexedFiles(query, stop);
+    if (stop.stop_requested())
+        return {};
+    std::erase_if(results, [&](const FileResult& item) { return RankFile(item.name, query) == 3; });
+    if (results.empty())
+        return FindProfileFiles(query, stop);
+    std::ranges::stable_sort(results, {}, [&](const FileResult& item) { return RankFile(item.name, query); });
+    if (results.size() > 40)
+        results.resize(40);
     return results;
 }
 

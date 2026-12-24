@@ -12,7 +12,8 @@ struct FileResult
     std::filesystem::path path;
 };
 
-std::vector<FileResult> FindProfileFiles(std::wstring_view query, std::stop_token stop);
+std::vector<FileResult> FindFiles(std::wstring_view query, std::stop_token stop);
+std::vector<FileResult> FindIndexedFiles(std::wstring_view query, std::stop_token stop);
 
 std::wstring TranslateWithDeepSeek(std::wstring_view text, std::wstring_view target,
     const std::wstring& apiKey, std::stop_token stop);

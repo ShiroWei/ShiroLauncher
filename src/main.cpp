@@ -370,7 +370,7 @@ private:
             return;
         KillTimer(window_, fileSearchTimer);
         commandWorker_ = std::jthread([this, query = commandQuery_, generation = queryGeneration_](std::stop_token stop) {
-            try { pendingFiles_ = FindProfileFiles(query, stop); }
+            try { pendingFiles_ = FindFiles(query, stop); }
             catch (const std::exception&) { pendingFiles_.clear(); }
             PostMessageW(window_, commandReady, generation, static_cast<LPARAM>(SearchMode::Files));
         });
