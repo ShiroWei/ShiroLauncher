@@ -34,6 +34,8 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 
 从 `out\x64\Release\ShiroLauncher.exe` 启动。按 `Alt+Space` 唤出搜索条，输入后展开应用结果。用方向键选择，按 `Enter` 或双击启动。再次按快捷键或按 `Esc` 隐藏窗口。点关闭按钮退出进程。
 
+后台运行时会在任务栏的系统托盘显示 ShiroLauncher 图标，可能被 Windows 收在「显示隐藏的图标」里。左键打开搜索，右键可打开搜索、进入设置或退出。
+
 右键应用结果，或选中结果后按 `Shift+F10`，可打开、以管理员身份运行、在资源管理器定位或复制路径。管理员运行由 Windows 处理 UAC。定位和复制优先使用快捷方式指向的现有目标，取不到时使用快捷方式路径。文件搜索结果也支持打开、定位和复制路径。菜单使用当前主题色。
 
 点齿轮或按 `Ctrl+,` 打开设置。左侧 **Appearance** 管理主题和材质，**Interaction** 管理热键、失焦隐藏、隐藏时清空搜索、应用图标和登录自启。失焦隐藏、清空搜索和应用图标默认开启。点 **Save changes** 后，设置保存在 `%LOCALAPPDATA%\ShiroLauncher\Settings.ini`。

@@ -90,6 +90,9 @@ inline constexpr Text startupFailed{
 inline constexpr Text themesFolderFailed{ L"Could not open the themes folder.", L"无法打开主题文件夹。", L"無法開啟佈景主題資料夾。", L"テーマフォルダーを開けませんでした。", L"테마 폴더를 열 수 없습니다." };
 inline constexpr Text closeLauncher{ L"Close ShiroLauncher", L"关闭 ShiroLauncher", L"關閉 ShiroLauncher", L"ShiroLauncher を閉じる", L"ShiroLauncher 닫기" };
 inline constexpr Text openSettings{ L"Settings (Ctrl+,)", L"设置 (Ctrl+,)", L"設定 (Ctrl+,)", L"設定 (Ctrl+,)", L"설정 (Ctrl+,)" };
+inline constexpr Text traySearch{ L"Open search", L"打开搜索", L"開啟搜尋", L"検索を開く", L"검색 열기" };
+inline constexpr Text traySettings{ L"Settings", L"设置", L"設定", L"設定", L"설정" };
+inline constexpr Text trayQuit{ L"Quit", L"退出", L"結束", L"終了", L"종료" };
 inline constexpr Text search{ L"Search apps…", L"搜索应用…", L"搜尋應用程式…", L"アプリを検索…", L"앱 검색…" };
 inline constexpr Text finding{ L"Finding apps…", L"正在查找应用…", L"正在尋找應用程式…", L"アプリを検出しています…", L"앱을 찾는 중…" };
 inline constexpr Text noApps{ L"No apps found", L"未找到应用", L"找不到應用程式", L"アプリが見つかりません", L"앱을 찾을 수 없음" };

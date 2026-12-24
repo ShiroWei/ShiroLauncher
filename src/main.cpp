@@ -31,6 +31,8 @@ constexpr UINT hideOnBlur = WM_APP + 2;
 constexpr UINT iconsReady = WM_APP + 3;
 constexpr UINT settingsClosed = WM_APP + 5;
 constexpr UINT commandReady = WM_APP + 6;
+constexpr UINT trayMessage = WM_APP + 7;
+constexpr UINT trayId = 1;
 constexpr UINT_PTR fileSearchTimer = 1;
 constexpr UINT_PTR translationTimer = 2;
 constexpr UINT translationDelay = 500;
@@ -43,6 +45,23 @@ using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObjec
 
 enum class SearchMode { Apps, Files, Translation };
 enum ResultAction : UINT { OpenResult = 1, RunResultAsAdmin, RevealResult, CopyResultPath };
+
+WebIcon MakeTrayIcon()
+{
+    Gdiplus::Bitmap bitmap(64, 64, PixelFormat32bppARGB);
+    Gdiplus::Graphics graphics(&bitmap);
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+    const Gdiplus::SolidBrush surface(Gdiplus::Color(255, 24, 38, 56));
+    graphics.FillEllipse(&surface, 2, 2, 60, 60);
+    Gdiplus::Pen pen(Gdiplus::Color(255, 147, 223, 255), 5.5f);
+    pen.SetEndCap(Gdiplus::LineCapRound);
+    graphics.DrawEllipse(&pen, 15, 15, 25, 25);
+    graphics.DrawLine(&pen, 37, 37, 49, 49);
+    HICON icon = nullptr;
+    bitmap.GetHICON(&icon);
+    return WebIcon(icon);
+}
 
 std::filesystem::path ShortcutTarget(const std::filesystem::path& shortcut)
 {
@@ -1036,8 +1055,62 @@ private:
         }
     }
 
+    void AddTrayIcon()
+    {
+        if (!trayIcon_)
+            trayIcon_ = MakeTrayIcon();
+        NOTIFYICONDATAW icon{ sizeof(icon) };
+        icon.hWnd = window_;
+        icon.uID = trayId;
+        icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+        icon.uCallbackMessage = trayMessage;
+        icon.hIcon = trayIcon_ ? trayIcon_.get() : LoadIconW(nullptr, IDI_APPLICATION);
+        wcscpy_s(icon.szTip, L"ShiroLauncher");
+        if (Shell_NotifyIconW(NIM_ADD, &icon))
+        {
+            icon.uVersion = NOTIFYICON_VERSION_4;
+            Shell_NotifyIconW(NIM_SETVERSION, &icon);
+        }
+    }
+
+    void OpenTrayMenu(POINT anchor)
+    {
+        enum TrayAction : UINT { Search = 1, SettingsDialog, Quit };
+        const auto language = Language();
+        const ResultMenuItem items[]{
+            { Search, I18n::traySearch[language], L'\uE721' },
+            { SettingsDialog, I18n::traySettings[language], L'\uE713' },
+            { Quit, I18n::trayQuit[language], L'\uE8BB', true }
+        };
+        modal_ = true;
+        const auto action = ShowResultMenu(window_, anchor, items, palette_);
+        modal_ = false;
+        if (!window_)
+            return;
+        if (action == Search || action == SettingsDialog)
+        {
+            Show();
+            if (action == SettingsDialog)
+                OpenSettings();
+        }
+        else if (action == Quit)
+            DestroyWindow(window_);
+        else if (IsWindowVisible(window_))
+        {
+            if (GetForegroundWindow() == window_)
+                SetFocus(edit_);
+            else if (settings_.hideOnBlur)
+                Hide();
+        }
+    }
+
     LRESULT HandleMessage(UINT message, WPARAM wparam, LPARAM lparam)
     {
+        if (taskbarCreated_ && message == taskbarCreated_)
+        {
+            AddTrayIcon();
+            return 0;
+        }
         switch (message)
         {
         case WM_NCCALCSIZE:
@@ -1058,6 +1131,23 @@ private:
             }
             ApplyPalette();
             Layout();
+            taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
+            AddTrayIcon();
+            return 0;
+        case trayMessage:
+            if (HIWORD(lparam) == trayId && !modal_)
+            {
+                switch (LOWORD(lparam))
+                {
+                case NIN_SELECT:
+                case NIN_KEYSELECT:
+                    Show();
+                    break;
+                case WM_CONTEXTMENU:
+                    OpenTrayMenu({ GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam) });
+                    break;
+                }
+            }
             return 0;
         case WM_NCHITTEST:
         {
@@ -1223,6 +1313,12 @@ private:
             }
             return 0;
         case WM_DESTROY:
+            {
+                NOTIFYICONDATAW icon{ sizeof(icon) };
+                icon.hWnd = window_;
+                icon.uID = trayId;
+                Shell_NotifyIconW(NIM_DELETE, &icon);
+            }
             KillTimer(window_, fileSearchTimer);
             KillTimer(window_, translationTimer);
             if (commandWorker_.joinable())
@@ -1268,6 +1364,8 @@ private:
     Brush resultsBrush_{ nullptr, DeleteObject };
     ImageList rowHeight_{ nullptr, ImageList_Destroy };
     Settings settings_ = LoadSettings();
+    UINT taskbarCreated_{};
+    WebIcon trayIcon_;
     int hotkeyId_ = 1;
     bool hotkeyRegistered_ = false;
     Palette palette_ = LauncherPalette(settings_.theme);
