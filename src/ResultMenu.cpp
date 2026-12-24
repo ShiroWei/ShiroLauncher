@@ -137,7 +137,8 @@ LRESULT CALLBACK MenuProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
 }
 }
 
-UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> items, const Palette& palette)
+UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> items, const Palette& palette,
+    ResultMenuHotkey hotkey)
 {
     if (items.empty())
         return 0;
@@ -231,6 +232,12 @@ UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> it
                 menu.Close();
             if (status == 0)
                 PostQuitMessage(static_cast<int>(message.wParam));
+            break;
+        }
+        if (menu.window && hotkey.action && message.message == WM_HOTKEY &&
+            message.hwnd == owner && message.wParam == hotkey.id)
+        {
+            menu.Close(hotkey.action);
             break;
         }
         if (menu.window && message.message == WM_KEYDOWN &&
