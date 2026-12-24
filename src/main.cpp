@@ -18,6 +18,7 @@
 #include "Settings.h"
 #include "Drawing.h"
 #include "SearchCommands.h"
+#include "ResultMenu.h"
 
 namespace
 {
@@ -474,26 +475,17 @@ private:
         ListView_SetItemState(results_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_SetItemState(results_, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 
-        const Brush background(CreateSolidBrush(palette_.results), DeleteObject);
-        const std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> menu(CreatePopupMenu(), DestroyMenu);
-        if (!menu)
-            return;
         const auto language = Language();
-        if (background)
-        {
-            MENUINFO appearance{ sizeof(appearance) };
-            appearance.fMask = MIM_BACKGROUND;
-            appearance.hbrBack = background.get();
-            SetMenuInfo(menu.get(), &appearance);
-        }
-        AppendResultAction(menu.get(), OpenResult, I18n::resultOpen[language]);
+        std::vector<ResultMenuItem> actions{ { OpenResult, I18n::resultOpen[language], L'\uE8A7' } };
         if (app)
-            AppendResultAction(menu.get(), RunResultAsAdmin, I18n::resultRunAs[language]);
-        AppendResultAction(menu.get(), RevealResult, I18n::resultReveal[language]);
-        AppendResultAction(menu.get(), CopyResultPath, I18n::resultCopyPath[language]);
+            actions.push_back({ RunResultAsAdmin, I18n::resultRunAs[language], L'\uEA18' });
+        actions.push_back({ RevealResult, I18n::resultReveal[language], L'\uE838', true });
+        actions.push_back({ CopyResultPath, I18n::resultCopyPath[language], L'\uE8C8' });
 
         modal_ = true;
-        const auto action = TrackPopupMenuEx(menu.get(), TPM_RETURNCMD | TPM_RIGHTBUTTON, anchor.x, anchor.y, window_, nullptr);
+        const auto action = ShowResultMenu(window_, anchor, actions, palette_);
+        if (!window_)
+            return;
         if (action == OpenResult || action == RunResultAsAdmin)
         {
             ExecutePath(item, action == RunResultAsAdmin);
@@ -528,67 +520,6 @@ private:
             else if (settings_.hideOnBlur)
                 PostMessageW(window_, hideOnBlur, 0, 0);
         }
-    }
-
-    void AppendResultAction(HMENU menu, UINT action, const wchar_t* label) const
-    {
-        MENUITEMINFOW entry{ sizeof(entry) };
-        entry.fMask = MIIM_ID | MIIM_STRING | MIIM_DATA | MIIM_FTYPE;
-        entry.wID = action;
-        entry.fType = MFT_OWNERDRAW;
-        entry.dwTypeData = const_cast<wchar_t*>(label);
-        entry.dwItemData = reinterpret_cast<ULONG_PTR>(label);
-        InsertMenuItemW(menu, static_cast<UINT>(GetMenuItemCount(menu)), TRUE, &entry);
-    }
-
-    void MeasureResultAction(MEASUREITEMSTRUCT& item) const
-    {
-        const HDC dc = GetDC(window_);
-        SIZE text{};
-        if (dc)
-        {
-            const int saved = SaveDC(dc);
-            if (font_)
-                SelectObject(dc, font_.get());
-            const auto label = reinterpret_cast<const wchar_t*>(item.itemData);
-            GetTextExtentPoint32W(dc, label, lstrlenW(label), &text);
-            RestoreDC(dc, saved);
-            ReleaseDC(window_, dc);
-        }
-        item.itemWidth = std::max(Dip(176), static_cast<int>(text.cx) + Dip(28));
-        item.itemHeight = std::max(Dip(32), static_cast<int>(text.cy) + Dip(10)) +
-            (item.itemID == RevealResult ? Dip(7) : 0);
-    }
-
-    void DrawResultAction(const DRAWITEMSTRUCT& item) const
-    {
-        const HDC dc = item.hDC;
-        const int saved = SaveDC(dc);
-        RECT row = item.rcItem;
-        SetDCBrushColor(dc, palette_.results);
-        FillRect(dc, &row, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-        if (item.itemID == RevealResult)
-        {
-            const RECT line{ row.left + Dip(8), row.top + Dip(3), row.right - Dip(8), row.top + Dip(3) + 1 };
-            SetDCBrushColor(dc, palette_.divider);
-            FillRect(dc, &line, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-            row.top += Dip(7);
-        }
-        const bool selected = (item.itemState & ODS_SELECTED) != 0;
-        if (selected)
-        {
-            InflateRect(&row, -Dip(3), -Dip(1));
-            Drawing::RoundedRect(dc, row, palette_.selection, palette_.selection, Dip(8));
-            row.left -= Dip(3);
-        }
-        row.left += Dip(13);
-        if (font_)
-            SelectObject(dc, font_.get());
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, selected ? palette_.selectedText : palette_.text);
-        DrawTextW(dc, reinterpret_cast<const wchar_t*>(item.itemData), -1, &row,
-            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-        RestoreDC(dc, saved);
     }
 
     void OpenSettings()
@@ -1075,21 +1006,9 @@ private:
             return reinterpret_cast<LRESULT>(input && inputBrush_ ? inputBrush_.get() : BackgroundBrush());
         }
         case WM_DRAWITEM:
-            if (const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lparam); item.CtlType == ODT_MENU && item.itemData)
-            {
-                DrawResultAction(item);
-                return TRUE;
-            }
             if (wparam == closeButtonId || wparam == settingsButtonId)
             {
                 DrawButton(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam));
-                return TRUE;
-            }
-            break;
-        case WM_MEASUREITEM:
-            if (auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lparam); item.CtlType == ODT_MENU && item.itemData)
-            {
-                MeasureResultAction(item);
                 return TRUE;
             }
             break;
