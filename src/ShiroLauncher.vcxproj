@@ -18,6 +18,8 @@
   <PropertyGroup>
     <OutDir>$(MSBuildProjectDirectory)\..\out\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(MSBuildProjectDirectory)\..\out\obj\$(Platform)\$(Configuration)\</IntDir>
+    <WebView2LoaderPreference>Static</WebView2LoaderPreference>
+    <WebView2Package>$(MSBuildProjectDirectory)\..\packages\Microsoft.Web.WebView2.1.0.4402.50</WebView2Package>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -43,15 +45,28 @@
     <ClCompile Include="SearchCommands.cpp" />
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="WindowsApps.cpp" />
+    <ClCompile Include="WebApps.cpp" />
     <ClInclude Include="Settings.h" />
     <ClInclude Include="ResultMenu.h" />
     <ClInclude Include="SearchCommands.h" />
     <ClInclude Include="Strings.h" />
     <ClInclude Include="Drawing.h" />
     <ClInclude Include="WindowsApps.h" />
+    <ClInclude Include="WebApps.h" />
     <ClInclude Include="resource.h" />
     <Manifest Include="app.manifest" />
     <ResourceCompile Include="ShiroLauncher.rc" />
+    <None Include="packages.config" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(WebView2Package)\build\native\Microsoft.Web.WebView2.targets"
+          Condition="Exists('$(WebView2Package)\build\native\Microsoft.Web.WebView2.targets')" />
+  <Target Name="CheckWebView2Package" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(WebView2Package)\build\native\Microsoft.Web.WebView2.targets')"
+           Text="Restore the WebView2 SDK with MSBuild /restore /p:RestorePackagesConfig=true." />
+  </Target>
+  <Target Name="CopyWebView2Notices" AfterTargets="Build">
+    <Copy SourceFiles="$(WebView2Package)\LICENSE.txt;$(WebView2Package)\NOTICE.txt"
+          DestinationFiles="$(OutDir)WebView2-LICENSE.txt;$(OutDir)WebView2-NOTICE.txt" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

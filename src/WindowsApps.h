@@ -6,12 +6,15 @@
 #include <string_view>
 #include <vector>
 
+struct WebApp;
+
 struct WindowsApp
 {
     std::wstring name;
     std::filesystem::path shortcut;
     std::wstring pinyin;
     std::wstring pinyinInitials;
+    const WebApp* web{};
 };
 
 std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop);

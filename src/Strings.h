@@ -94,6 +94,10 @@ inline constexpr Text search{ L"Search apps…", L"搜索应用…", L"搜尋應
 inline constexpr Text finding{ L"Finding apps…", L"正在查找应用…", L"正在尋找應用程式…", L"アプリを検出しています…", L"앱을 찾는 중…" };
 inline constexpr Text noApps{ L"No apps found", L"未找到应用", L"找不到應用程式", L"アプリが見つかりません", L"앱을 찾을 수 없음" };
 inline constexpr Text application{ L"Application", L"应用", L"應用程式", L"アプリ", L"앱" };
+inline constexpr Text website{ L"Web app", L"网页应用", L"網頁應用程式", L"ウェブアプリ", L"웹 앱" };
+inline constexpr Text copyUrl{ L"Copy web address", L"复制网页地址", L"複製網頁網址", L"ウェブアドレスをコピー", L"웹 주소 복사" };
+inline constexpr Text launchWebFailed{ L"Could not start the web window.", L"无法启动网页窗口。", L"無法啟動網頁視窗。" };
+inline constexpr Text webViewFailed{ L"WebView2 could not start. Open this page in your default browser?", L"WebView2 无法启动。要改用默认浏览器打开吗？", L"WebView2 無法啟動。要改用預設瀏覽器開啟嗎？" };
 inline constexpr Text resultOpen{ L"Open", L"打开", L"開啟", L"開く", L"열기" };
 inline constexpr Text resultRunAs{ L"Run as administrator", L"以管理员身份运行", L"以系統管理員身分執行", L"管理者として実行", L"관리자 권한으로 실행" };
 inline constexpr Text resultReveal{ L"Open file location", L"打开文件所在位置", L"開啟檔案位置", L"ファイルの場所を開く", L"파일 위치 열기" };
