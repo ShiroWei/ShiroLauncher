@@ -11,6 +11,7 @@
 
 #include <exception>
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <thread>
 
@@ -437,7 +438,7 @@ private:
     static void AddWebApps(std::vector<WindowsApp>& apps)
     {
         for (const auto& web : webApps)
-            apps.push_back({ web.name, {}, web.id, {}, &web });
+            apps.push_back({ web.name, {}, web.id, web.keyword, &web });
     }
 
     const WebApp* ResultWebApp(std::size_t row) const
@@ -638,12 +639,7 @@ private:
                 for (std::size_t i = 0; i < apps_.size() && !stop.stop_requested(); ++i)
                 {
                     if (apps_[i].web)
-                    {
-                        SHSTOCKICONINFO icon{ sizeof(icon) };
-                        if (SUCCEEDED(SHGetStockIconInfo(SIID_WORLD, SHGSI_SYSICONINDEX, &icon)))
-                            PostMessageW(window_, iconsReady, i, icon.iSysImageIndex);
                         continue;
-                    }
                     SHFILEINFOW info{};
                     const auto list = SHGetFileInfoW(apps_[i].shortcut.c_str(), 0, &info, sizeof(info),
                         SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
@@ -875,15 +871,39 @@ private:
         {
             const auto app = matches_[index];
             const int size = Dip(24);
-            HICON icon = nullptr;
-            if (appIcons_.size() > app && appIcons_[app] >= 0 && shellIcons_)
-                shellIcons_->GetIcon(appIcons_[app], ILD_TRANSPARENT, &icon);
-            const auto fallback = icon ? nullptr : reinterpret_cast<HICON>(
-                LoadImageW(nullptr, IDI_APPLICATION, IMAGE_ICON, size, size, LR_SHARED));
-            DrawIconEx(dc, row.left, (row.top + row.bottom - size) / 2,
-                icon ? icon : fallback, size, size, 0, nullptr, DI_NORMAL);
-            if (icon)
-                DestroyIcon(icon);
+            const int top = (row.top + row.bottom - size) / 2;
+            if (web)
+            {
+                const RECT mark{ row.left, top, row.left + size, top + size };
+                const auto& favicon = webIcons_[web - webApps];
+                if (favicon)
+                {
+                    Drawing::RoundedRect(dc, mark, RGB(248, 249, 252), RGB(227, 230, 237), Dip(9));
+                    const int inset = Dip(3);
+                    DrawIconEx(dc, mark.left + inset, mark.top + inset, favicon.get(),
+                        size - 2 * inset, size - 2 * inset, 0, nullptr, DI_NORMAL);
+                }
+                else
+                {
+                    Drawing::RoundedRect(dc, mark, web->accent, web->accent, Dip(9));
+                    RECT label = mark;
+                    SetBkMode(dc, TRANSPARENT);
+                    SetTextColor(dc, RGB(255, 255, 255));
+                    DrawTextW(dc, web->initials, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                }
+            }
+            else
+            {
+                HICON icon = nullptr;
+                if (appIcons_.size() > app && appIcons_[app] >= 0 && shellIcons_)
+                    shellIcons_->GetIcon(appIcons_[app], ILD_TRANSPARENT, &icon);
+                const auto fallback = icon ? nullptr : reinterpret_cast<HICON>(
+                    LoadImageW(nullptr, IDI_APPLICATION, IMAGE_ICON, size, size, LR_SHARED));
+                DrawIconEx(dc, row.left, top,
+                    icon ? icon : fallback, size, size, 0, nullptr, DI_NORMAL);
+                if (icon)
+                    DestroyIcon(icon);
+            }
             row.left += Dip(38);
         }
         SetBkMode(dc, TRANSPARENT);
@@ -971,6 +991,10 @@ private:
 
     void Show()
     {
+        if (settings_.showIcons)
+            for (std::size_t i = 0; i < std::size(webApps); ++i)
+                if (!webIcons_[i])
+                    webIcons_[i] = LoadWebAppIcon(webApps[i]);
         POINT cursor{};
         GetCursorPos(&cursor);
         MONITORINFO monitor{ sizeof(monitor) };
@@ -1257,6 +1281,7 @@ private:
     std::vector<std::size_t> matches_;
     std::jthread indexer_;
     std::vector<int> appIcons_;
+    std::array<WebIcon, std::size(webApps)> webIcons_;
     Microsoft::WRL::ComPtr<IImageList> shellIcons_;
     std::jthread iconWorker_;
     SearchMode mode_ = SearchMode::Apps;
@@ -1281,6 +1306,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
     const ComApartment apartment;
     if (!apartment.Succeeded())
         return 1;
+    const Drawing::Session drawing;
     const auto command = Trim(commandLine);
     if (command.starts_with(webAppArgument))
     {
@@ -1289,7 +1315,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
                 return RunWebApp(instance, app, LoadSettings());
         return 1;
     }
-    const Drawing::Session drawing;
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_HOTKEY_CLASS };
     if (!InitCommonControlsEx(&controls))
         return 1;

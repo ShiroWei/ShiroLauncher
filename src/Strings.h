@@ -95,6 +95,9 @@ inline constexpr Text finding{ L"Finding apps…", L"正在查找应用…", L"�
 inline constexpr Text noApps{ L"No apps found", L"未找到应用", L"找不到應用程式", L"アプリが見つかりません", L"앱을 찾을 수 없음" };
 inline constexpr Text application{ L"Application", L"应用", L"應用程式", L"アプリ", L"앱" };
 inline constexpr Text website{ L"Web app", L"网页应用", L"網頁應用程式", L"ウェブアプリ", L"웹 앱" };
+inline constexpr Text webBack{ L"Back", L"返回", L"返回", L"戻る", L"뒤로" };
+inline constexpr Text webRefresh{ L"Refresh", L"刷新", L"重新整理", L"更新", L"새로 고침" };
+inline constexpr Text webExternal{ L"Open in browser", L"在浏览器打开", L"在瀏覽器開啟", L"ブラウザーで開く", L"브라우저에서 열기" };
 inline constexpr Text copyUrl{ L"Copy web address", L"复制网页地址", L"複製網頁網址", L"ウェブアドレスをコピー", L"웹 주소 복사" };
 inline constexpr Text launchWebFailed{ L"Could not start the web window.", L"无法启动网页窗口。", L"無法啟動網頁視窗。" };
 inline constexpr Text webViewFailed{ L"WebView2 could not start. Open this page in your default browser?", L"WebView2 无法启动。要改用默认浏览器打开吗？", L"WebView2 無法啟動。要改用預設瀏覽器開啟嗎？" };
