@@ -16,3 +16,4 @@ std::vector<FileResult> FindProfileFiles(std::wstring_view query, std::stop_toke
 
 std::wstring TranslateWithDeepSeek(std::wstring_view text, std::wstring_view target,
     const std::wstring& apiKey, std::stop_token stop);
+std::wstring TranslateWithMyMemory(std::wstring_view text, std::wstring_view target, std::stop_token stop);
