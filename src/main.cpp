@@ -22,6 +22,7 @@
 #include "ResultMenu.h"
 #include "WebApps.h"
 #include "Calculator.h"
+#include "resource.h"
 
 namespace
 {
@@ -46,23 +47,6 @@ using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObjec
 
 enum class SearchMode { Apps, Files, Translation, Calculator };
 enum ResultAction : UINT { OpenResult = 1, RunResultAsAdmin, RevealResult, CopyResultPath };
-
-WebIcon MakeTrayIcon()
-{
-    Gdiplus::Bitmap bitmap(64, 64, PixelFormat32bppARGB);
-    Gdiplus::Graphics graphics(&bitmap);
-    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
-    const Gdiplus::SolidBrush surface(Gdiplus::Color(255, 24, 38, 56));
-    graphics.FillEllipse(&surface, 2, 2, 60, 60);
-    Gdiplus::Pen pen(Gdiplus::Color(255, 147, 223, 255), 5.5f);
-    pen.SetEndCap(Gdiplus::LineCapRound);
-    graphics.DrawEllipse(&pen, 15, 15, 25, 25);
-    graphics.DrawLine(&pen, 37, 37, 49, 49);
-    HICON icon = nullptr;
-    bitmap.GetHICON(&icon);
-    return WebIcon(icon);
-}
 
 std::filesystem::path ShortcutTarget(const std::filesystem::path& shortcut)
 {
@@ -146,6 +130,7 @@ public:
         windowClass.lpfnWndProc = WindowProc;
         windowClass.lpszClassName = L"ShiroLauncher";
         windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_SHIROLAUNCHER));
         windowClass.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
         if (!RegisterClassW(&windowClass))
             return false;
@@ -1079,7 +1064,11 @@ private:
     void AddTrayIcon()
     {
         if (!trayIcon_)
-            trayIcon_ = MakeTrayIcon();
+        {
+            HICON image = nullptr;
+            if (SUCCEEDED(LoadIconMetric(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_SHIROLAUNCHER), LIM_SMALL, &image)))
+                trayIcon_.reset(image);
+        }
         NOTIFYICONDATAW icon{ sizeof(icon) };
         icon.hWnd = window_;
         icon.uID = trayId;

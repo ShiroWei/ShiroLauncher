@@ -83,6 +83,8 @@ msbuild ShiroLauncher.sln /restore /p:RestorePackagesConfig=true /p:Configuratio
 
 ## 鸣谢与来源
 
+当前版本的应用与托盘图标由项目维护者提供原图，经裁剪并制成多尺寸 Windows 图标。
+
 | 项目 | 参考的设计 | 本项目的实现与许可边界 |
 | --- | --- | --- |
 | [PowerToys Run v0.102.0](https://github.com/microsoft/PowerToys/tree/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher) | 热键搜索窗口、Program 插件的应用发现和启动行为、通过 OLE DB 查询 Windows Search 的 `SystemIndex`。 | 使用 Windows 公共 API 独立实现。上游 Launcher 为 [MIT](https://github.com/microsoft/PowerToys/blob/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher/LICENSE)。 |

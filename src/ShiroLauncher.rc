@@ -1,6 +1,8 @@
 #include <windows.h>
 #include "resource.h"
 
+IDI_SHIROLAUNCHER ICON "ShiroLauncher.ico"
+
 IDD_SETTINGS DIALOGEX 0, 0, 494, 296
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "ShiroLauncher Settings"
