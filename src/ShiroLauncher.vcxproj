@@ -36,7 +36,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Crypt32.lib;Dwmapi.lib;Gdiplus.lib;Shell32.lib;Ole32.lib;Imm32.lib;WindowsApp.lib;Winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Crypt32.lib;Dwmapi.lib;Gdiplus.lib;Shell32.lib;Shlwapi.lib;Ole32.lib;Imm32.lib;WindowsApp.lib;Winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -46,6 +46,7 @@
     <ClCompile Include="SearchCommands.cpp" />
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="WindowsApps.cpp" />
+    <ClCompile Include="WindowsFileSearch.cpp" />
     <ClCompile Include="WebApps.cpp" />
     <ClInclude Include="Settings.h" />
     <ClInclude Include="Calculator.h" />

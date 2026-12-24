@@ -43,7 +43,7 @@ inline constexpr Text interaction{ L"Interaction", L"交互", L"互動", L"操�
 inline constexpr Text languageLabel{ L"Language", L"语言", L"語言", L"言語", L"언어" };
 inline constexpr Text deepSeekKey{ L"DeepSeek API key", L"DeepSeek API 密钥", L"DeepSeek API 金鑰" };
 inline constexpr Text fileHint{ L"Type a file or folder name", L"输入文件或文件夹名称", L"輸入檔案或資料夾名稱" };
-inline constexpr Text findingFiles{ L"Searching your user folder…", L"正在搜索你的用户目录…", L"正在搜尋你的使用者資料夾…" };
+inline constexpr Text findingFiles{ L"Searching for files…", L"正在搜索文件…", L"正在搜尋檔案…" };
 inline constexpr Text noFiles{ L"No matching files or folders found", L"未找到匹配的文件或文件夹", L"找不到符合的檔案或資料夾" };
 inline constexpr Text translateHint{ L"Type to translate automatically", L"输入文字，停顿后自动翻译", L"輸入文字，停頓後自動翻譯" };
 inline constexpr Text translatingMyMemory{ L"Translating with MyMemory…", L"正在使用 MyMemory 翻译…", L"正在使用 MyMemory 翻譯…" };
