@@ -427,11 +427,10 @@ void ApplyDialogTheme(HWND dialog, DialogState& state)
         material == Settings::Backdrop::Acrylic ? DWMSBT_TRANSIENTWINDOW : DWMSBT_NONE;
     const auto tint = RGB(255, 255, 255);
     state.sidebar = highContrast ? state.palette.background :
-        Blend(state.palette.background, RGB(0, 0, 0), state.palette.dark ? 14 : 4);
-    state.card = highContrast ? state.palette.input :
-        Blend(state.palette.input, tint, state.palette.dark ? 4 : 65);
+        Blend(state.palette.background, RGB(0, 0, 0), state.palette.dark ? 16 : 4);
+    state.card = state.palette.background;
     state.control = highContrast ? state.palette.input :
-        Blend(state.card, tint, state.palette.dark ? 6 : 55);
+        Blend(state.card, tint, state.palette.dark ? 8 : 65);
     const BOOL useDark = state.palette.dark;
     DwmSetWindowAttribute(dialog, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, sizeof(useDark));
     const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
@@ -451,8 +450,8 @@ void ApplyDialogTheme(HWND dialog, DialogState& state)
     state.surfaceColor = state.palette.background;
     state.surface.reset(CreateSolidBrush(state.surfaceColor));
     state.navigation.reset(CreateSolidBrush(state.sidebar));
-    state.field.reset(CreateSolidBrush(state.card));
-    const COLORREF caption = backdrop ? DWMWA_COLOR_DEFAULT : state.palette.background;
+    state.field.reset(CreateSolidBrush(state.control));
+    const COLORREF caption = backdrop ? DWMWA_COLOR_DEFAULT : state.sidebar;
     DwmSetWindowAttribute(dialog, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
     DwmSetWindowAttribute(dialog, DWMWA_TEXT_COLOR, &state.palette.text, sizeof(COLORREF));
     DwmSetWindowAttribute(dialog, DWMWA_BORDER_COLOR, &state.palette.line, sizeof(COLORREF));
@@ -587,28 +586,51 @@ void PaintSettings(HWND dialog, const DialogState& state)
         content.top += state.frame.cyTopHeight;
         content.bottom -= state.frame.cyBottomHeight;
     }
-    FillRect(dc, &content, state.surface.get());
-    RECT sidebar{ 0, 0, 105, 0 };
-    MapDialogRect(dialog, &sidebar);
-    sidebar.left = content.left;
-    sidebar.top = content.top;
-    sidebar.bottom = content.bottom;
-    FillRect(dc, &sidebar, state.navigation.get());
-    const int radius = MulDiv(12, GetDpiForWindow(dialog), 96);
+    FillRect(dc, &content, state.navigation.get());
+    const auto scale = [dialog](RECT bounds) { MapDialogRect(dialog, &bounds); return bounds; };
+    const auto dip = [dialog](int size) { return MulDiv(size, GetDpiForWindow(dialog), 96); };
+    const RECT panel = scale({ 125, 3, 491, 293 });
+    DrawSurface(dc, panel, state.surfaceColor, state.palette.divider, dip(20));
+
+    const int saved = SaveDC(dc);
+    if (const auto font = SendMessageW(dialog, WM_GETFONT, 0, 0))
+        SelectObject(dc, reinterpret_cast<HFONT>(font));
+    SetBkMode(dc, TRANSPARENT);
+    const auto write = [&](const I18n::Text& text, RECT bounds, COLORREF color) {
+        bounds = scale(bounds);
+        SetTextColor(dc, color);
+        DrawTextW(dc, text[state.language], -1, &bounds, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    };
+    write(I18n::settingsNavLabel, { 18, 28, 112, 44 }, state.palette.subtitle);
+    write(state.appearance ? I18n::appearanceIntro : I18n::interactionIntro,
+        { 152, 52, 466, 65 }, state.palette.subtitle);
+    write(state.appearance ? I18n::visualStyle : I18n::launcherBehavior,
+        { 152, 73, 466, 84 }, state.palette.text);
     const auto divider = state.palette.divider;
-    FillSurface(dc, { sidebar.right, content.top, sidebar.right + 1, content.bottom }, divider);
-    for (const int y : { 45, 77, 109, 141, 173 })
+    for (const int y : { 84, 118, 152, 186, 220 })
     {
-        if (!state.appearance && y != 45)
+        if (!state.appearance && y != 84)
             break;
-        RECT row{ 122, y, 367, y + 27 };
-        MapDialogRect(dialog, &row);
-        DrawSurface(dc, row, state.card, state.card, radius);
+        auto line = scale({ 152, y, 466, y });
+        ++line.bottom;
+        FillSurface(dc, line, divider);
     }
-    RECT footer{ 122, 205, 367, 205 };
-    MapDialogRect(dialog, &footer);
-    footer.bottom = footer.top + 1;
+    if (state.appearance)
+    {
+        const I18n::Text* descriptions[]{ &I18n::themeDetail, &I18n::backdropDetail, &I18n::themesDetail,
+            &I18n::languageDetail, &I18n::deepSeekDetail };
+        for (int row = 0; row < static_cast<int>(std::size(descriptions)); ++row)
+            write(*descriptions[row], { 152, 104 + row * 34, 351, 117 + row * 34 }, state.palette.subtitle);
+        const auto border = GetFocus() == GetDlgItem(dialog, IDC_DEEPSEEK_KEY) ?
+            state.palette.selectionIndicator : state.palette.line;
+        DrawSurface(dc, scale({ 358, 227, 466, 245 }), state.control, border, dip(8));
+    }
+    else
+        write(I18n::hotkeyDetail, { 152, 104, 351, 117 }, state.palette.subtitle);
+    auto footer = scale({ 152, 257, 466, 257 });
+    ++footer.bottom;
     FillSurface(dc, footer, divider);
+    RestoreDC(dc, saved);
     EndPaint(dialog, &paint);
 }
 
@@ -716,9 +738,17 @@ LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const DialogState& state)
     else
     {
         FillSurface(dc, item.rc, state.surfaceColor);
-        DrawSurface(dc, item.rc, state.card, focused ? palette.selectionIndicator : state.card, dip(12));
+        const RECT line{ label.left, label.top, label.right, label.top + 1 };
+        FillSurface(dc, line, palette.divider);
+        if (focused)
+        {
+            RECT focus = label;
+            focus.top += dip(3);
+            focus.bottom -= dip(3);
+            DrawSurface(dc, focus, palette.selection, palette.selectionIndicator, dip(10));
+        }
         const int center = (label.top + label.bottom) / 2;
-        RECT track{ label.right - dip(46), center - dip(9), label.right - dip(12), center + dip(9) };
+        RECT track{ label.right - dip(39), center - dip(9), label.right - dip(1), center + dip(9) };
         COLORREF fill = checked && enabled ? palette.selectionIndicator : palette.results;
         DrawSurface(dc, track, fill, checked && enabled ? fill : palette.line, dip(16));
         const int knob = checked ? track.right - dip(9) : track.left + dip(9);
@@ -727,9 +757,26 @@ LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const DialogState& state)
             (luminance > 145000 ? RGB(0, 0, 0) : RGB(255, 255, 255)) : palette.buttonText;
         RECT dot{ knob - dip(4), center - dip(4), knob + dip(4), center + dip(4) };
         DrawSurface(dc, dot, ink, ink, dip(8));
-        label.left += dip(18);
+        label.left += focused ? dip(7) : 0;
         label.right = track.left - dip(10);
         SetTextColor(dc, enabled ? palette.text : palette.subtitle);
+        const I18n::Text* detail = &I18n::startupDetail;
+        switch (item.hdr.idFrom)
+        {
+        case IDC_HIDE_ON_BLUR: detail = &I18n::blurDetail; break;
+        case IDC_CLEAR_ON_HIDE: detail = &I18n::clearDetail; break;
+        case IDC_SHOW_ICONS: detail = &I18n::iconsDetail; break;
+        }
+        RECT description = label;
+        description.top = center;
+        description.bottom = center + dip(21);
+        const auto titleColor = GetTextColor(dc);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, palette.subtitle);
+        DrawTextW(dc, (*detail)[state.language], -1, &description, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SetTextColor(dc, titleColor);
+        label.top = center - dip(21);
+        label.bottom = center;
     }
 
     wchar_t text[128]{};
@@ -772,7 +819,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         if (original && GetObjectW(original, sizeof(font), &font))
         {
             font.lfWeight = FW_SEMIBOLD;
-            font.lfHeight = MulDiv(font.lfHeight, 17, 9);
+            font.lfHeight = MulDiv(font.lfHeight, 20, 9);
             font.lfQuality = CLEARTYPE_QUALITY;
             state.heading.reset(CreateFontIndirectW(&font));
             if (state.heading)
@@ -836,11 +883,11 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             const int id = GetDlgCtrlID(control);
             if (id == IDC_SETTINGS_NAV)
                 return reinterpret_cast<INT_PTR>(visual->navigation.get());
-            const bool heading = id == IDC_APPEARANCE_HEADING || id == IDC_INTERACTION_HEADING;
+            const bool keyEdit = id == IDC_DEEPSEEK_KEY;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, visual->palette.text);
-            SetBkColor(dc, heading ? visual->surfaceColor : visual->card);
-            return reinterpret_cast<INT_PTR>(heading ? visual->surface.get() : visual->field.get());
+            SetBkColor(dc, keyEdit ? visual->control : visual->surfaceColor);
+            return reinterpret_cast<INT_PTR>(keyEdit ? visual->field.get() : visual->surface.get());
         }
         case WM_DRAWITEM:
             DrawSettingsItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam), *visual);
@@ -865,6 +912,10 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 
     switch (LOWORD(wparam))
     {
+    case IDC_DEEPSEEK_KEY:
+        if (HIWORD(wparam) == EN_SETFOCUS || HIWORD(wparam) == EN_KILLFOCUS)
+            InvalidateRect(dialog, nullptr, FALSE);
+        return TRUE;
     case IDOK:
     {
         auto& state = *reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
