@@ -39,6 +39,22 @@ constexpr int resultBottom = 10;
 using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)>;
 
 enum class SearchMode { Apps, Files, Translation };
+enum ResultAction : UINT { OpenResult = 1, RunResultAsAdmin, RevealResult, CopyResultPath };
+
+std::filesystem::path ShortcutTarget(const std::filesystem::path& shortcut)
+{
+    Microsoft::WRL::ComPtr<IShellLinkW> link;
+    Microsoft::WRL::ComPtr<IPersistFile> file;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) ||
+        FAILED(link.As(&file)) || FAILED(file->Load(shortcut.c_str(), STGM_READ)))
+        return shortcut;
+
+    wchar_t target[32768]{};
+    if (link->GetPath(target, static_cast<int>(std::size(target)), nullptr, 0) == S_OK &&
+        std::filesystem::path(target).is_absolute() && GetFileAttributesW(target) != INVALID_FILE_ATTRIBUTES)
+        return target;
+    return shortcut;
+}
 
 std::wstring_view Trim(std::wstring_view query)
 {
@@ -179,6 +195,15 @@ private:
             }
             switch (wparam)
             {
+            case VK_APPS:
+            case VK_F10:
+                if (self.mode_ != SearchMode::Translation && self.ResultCount() &&
+                    (wparam == VK_APPS || (GetKeyState(VK_SHIFT) & 0x8000)))
+                {
+                    self.OpenResultMenu(-1);
+                    return 0;
+                }
+                break;
             case VK_ESCAPE:
                 self.Hide();
                 return 0;
@@ -343,16 +368,16 @@ private:
         });
     }
 
-    bool CopyTranslation() const
+    bool CopyText(const std::wstring& text) const
     {
-        const auto bytes = (translation_.size() + 1) * sizeof(wchar_t);
+        const auto bytes = (text.size() + 1) * sizeof(wchar_t);
         auto memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
         if (!memory)
             return false;
         auto* storage = static_cast<wchar_t*>(GlobalLock(memory));
         if (storage)
         {
-            std::copy_n(translation_.c_str(), translation_.size() + 1, storage);
+            std::copy_n(text.c_str(), text.size() + 1, storage);
             GlobalUnlock(memory);
             if (OpenClipboard(window_))
             {
@@ -383,7 +408,7 @@ private:
         {
             if (translation_.empty())
                 return;
-            if (CopyTranslation())
+            if (CopyText(translation_))
                 Hide();
             else
             {
@@ -397,19 +422,173 @@ private:
         if (selection < 0 || static_cast<std::size_t>(selection) >= ResultCount())
             return;
 
-        SHELLEXECUTEINFOW execution{};
-        execution.cbSize = sizeof(execution);
+        ExecutePath(mode_ == SearchMode::Files ? files_[selection].path : apps_[matches_[selection]].shortcut, false);
+    }
+
+    void ExecutePath(std::filesystem::path path, bool elevated)
+    {
+        modal_ = true;
+        SHELLEXECUTEINFOW execution{ sizeof(execution) };
         execution.fMask = SEE_MASK_FLAG_NO_UI;
         execution.hwnd = window_;
-        execution.lpFile = mode_ == SearchMode::Files ? files_[selection].path.c_str() : apps_[matches_[selection]].shortcut.c_str();
+        execution.lpFile = path.c_str();
+        execution.lpVerb = elevated ? L"runas" : nullptr;
         execution.nShow = SW_SHOWNORMAL;
-        modal_ = true;
         const BOOL launched = ShellExecuteExW(&execution);
         if (launched)
             Hide();
-        else
+        else if (GetLastError() != ERROR_CANCELLED)
             MessageBoxW(window_, I18n::launchFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
         modal_ = false;
+    }
+
+    void OpenResultMenu(LPARAM position)
+    {
+        if (modal_ || mode_ == SearchMode::Translation || !ResultCount())
+            return;
+        POINT anchor{ GET_X_LPARAM(position), GET_Y_LPARAM(position) };
+        int row;
+        if (position == -1)
+        {
+            row = ListView_GetNextItem(results_, -1, LVNI_SELECTED);
+            RECT bounds{};
+            if (row < 0 || !ListView_GetItemRect(results_, row, &bounds, LVIR_BOUNDS))
+                return;
+            anchor = { bounds.left + Dip(12), bounds.bottom };
+            ClientToScreen(results_, &anchor);
+        }
+        else
+        {
+            LVHITTESTINFO hit{};
+            hit.pt = anchor;
+            ScreenToClient(results_, &hit.pt);
+            row = ListView_HitTest(results_, &hit);
+        }
+        if (row < 0 || static_cast<std::size_t>(row) >= ResultCount())
+            return;
+
+        const bool app = mode_ == SearchMode::Apps;
+        // The popup runs a nested message loop. Keep the clicked path stable if results refresh.
+        const auto item = app ? apps_[matches_[row]].shortcut : files_[row].path;
+        SetFocus(results_);
+        ListView_SetItemState(results_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_SetItemState(results_, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+
+        const Brush background(CreateSolidBrush(palette_.results), DeleteObject);
+        const std::unique_ptr<std::remove_pointer_t<HMENU>, decltype(&DestroyMenu)> menu(CreatePopupMenu(), DestroyMenu);
+        if (!menu)
+            return;
+        const auto language = Language();
+        if (background)
+        {
+            MENUINFO appearance{ sizeof(appearance) };
+            appearance.fMask = MIM_BACKGROUND;
+            appearance.hbrBack = background.get();
+            SetMenuInfo(menu.get(), &appearance);
+        }
+        AppendResultAction(menu.get(), OpenResult, I18n::resultOpen[language]);
+        if (app)
+            AppendResultAction(menu.get(), RunResultAsAdmin, I18n::resultRunAs[language]);
+        AppendResultAction(menu.get(), RevealResult, I18n::resultReveal[language]);
+        AppendResultAction(menu.get(), CopyResultPath, I18n::resultCopyPath[language]);
+
+        modal_ = true;
+        const auto action = TrackPopupMenuEx(menu.get(), TPM_RETURNCMD | TPM_RIGHTBUTTON, anchor.x, anchor.y, window_, nullptr);
+        if (action == OpenResult || action == RunResultAsAdmin)
+        {
+            ExecutePath(item, action == RunResultAsAdmin);
+        }
+        else if (action == RevealResult || action == CopyResultPath)
+        {
+            const auto target = app ? ShortcutTarget(item) : item;
+            if (action == RevealResult)
+            {
+                PIDLIST_ABSOLUTE location = nullptr;
+                auto status = SHParseDisplayName(target.c_str(), nullptr, &location, 0, nullptr);
+                if (SUCCEEDED(status))
+                {
+                    status = SHOpenFolderAndSelectItems(location, 0, nullptr, 0);
+                    ILFree(location);
+                }
+                if (SUCCEEDED(status))
+                    Hide();
+                else
+                    MessageBoxW(window_, I18n::resultRevealFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            }
+            else if (CopyText(target.native()))
+                Hide();
+            else
+                MessageBoxW(window_, I18n::resultCopyFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        }
+        modal_ = false;
+        if (IsWindowVisible(window_))
+        {
+            if (GetForegroundWindow() == window_)
+                SetFocus(edit_);
+            else if (settings_.hideOnBlur)
+                PostMessageW(window_, hideOnBlur, 0, 0);
+        }
+    }
+
+    void AppendResultAction(HMENU menu, UINT action, const wchar_t* label) const
+    {
+        MENUITEMINFOW entry{ sizeof(entry) };
+        entry.fMask = MIIM_ID | MIIM_STRING | MIIM_DATA | MIIM_FTYPE;
+        entry.wID = action;
+        entry.fType = MFT_OWNERDRAW;
+        entry.dwTypeData = const_cast<wchar_t*>(label);
+        entry.dwItemData = reinterpret_cast<ULONG_PTR>(label);
+        InsertMenuItemW(menu, static_cast<UINT>(GetMenuItemCount(menu)), TRUE, &entry);
+    }
+
+    void MeasureResultAction(MEASUREITEMSTRUCT& item) const
+    {
+        const HDC dc = GetDC(window_);
+        SIZE text{};
+        if (dc)
+        {
+            const int saved = SaveDC(dc);
+            if (font_)
+                SelectObject(dc, font_.get());
+            const auto label = reinterpret_cast<const wchar_t*>(item.itemData);
+            GetTextExtentPoint32W(dc, label, lstrlenW(label), &text);
+            RestoreDC(dc, saved);
+            ReleaseDC(window_, dc);
+        }
+        item.itemWidth = std::max(Dip(176), static_cast<int>(text.cx) + Dip(28));
+        item.itemHeight = std::max(Dip(32), static_cast<int>(text.cy) + Dip(10)) +
+            (item.itemID == RevealResult ? Dip(7) : 0);
+    }
+
+    void DrawResultAction(const DRAWITEMSTRUCT& item) const
+    {
+        const HDC dc = item.hDC;
+        const int saved = SaveDC(dc);
+        RECT row = item.rcItem;
+        SetDCBrushColor(dc, palette_.results);
+        FillRect(dc, &row, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        if (item.itemID == RevealResult)
+        {
+            const RECT line{ row.left + Dip(8), row.top + Dip(3), row.right - Dip(8), row.top + Dip(3) + 1 };
+            SetDCBrushColor(dc, palette_.divider);
+            FillRect(dc, &line, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            row.top += Dip(7);
+        }
+        const bool selected = (item.itemState & ODS_SELECTED) != 0;
+        if (selected)
+        {
+            InflateRect(&row, -Dip(3), -Dip(1));
+            Drawing::RoundedRect(dc, row, palette_.selection, palette_.selection, Dip(8));
+            row.left -= Dip(3);
+        }
+        row.left += Dip(13);
+        if (font_)
+            SelectObject(dc, font_.get());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, selected ? palette_.selectedText : palette_.text);
+        DrawTextW(dc, reinterpret_cast<const wchar_t*>(item.itemData), -1, &row,
+            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        RestoreDC(dc, saved);
     }
 
     void OpenSettings()
@@ -896,9 +1075,21 @@ private:
             return reinterpret_cast<LRESULT>(input && inputBrush_ ? inputBrush_.get() : BackgroundBrush());
         }
         case WM_DRAWITEM:
+            if (const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lparam); item.CtlType == ODT_MENU && item.itemData)
+            {
+                DrawResultAction(item);
+                return TRUE;
+            }
             if (wparam == closeButtonId || wparam == settingsButtonId)
             {
                 DrawButton(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam));
+                return TRUE;
+            }
+            break;
+        case WM_MEASUREITEM:
+            if (auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lparam); item.CtlType == ODT_MENU && item.itemData)
+            {
+                MeasureResultAction(item);
                 return TRUE;
             }
             break;
@@ -946,11 +1137,29 @@ private:
             if (reinterpret_cast<HWND>(lparam) == edit_ && HIWORD(wparam) == EN_CHANGE)
                 UpdateResults();
             return 0;
+        case WM_CONTEXTMENU:
+            if (reinterpret_cast<HWND>(wparam) == results_)
+            {
+                OpenResultMenu(lparam);
+                return 0;
+            }
+            break;
         case WM_NOTIFY:
         {
             const auto& notification = *reinterpret_cast<const NMHDR*>(lparam);
             if (notification.hwndFrom == results_ && notification.code == NM_CUSTOMDRAW)
                 return DrawResult(*reinterpret_cast<const NMLVCUSTOMDRAW*>(lparam));
+            if (notification.hwndFrom == results_ && notification.code == NM_RCLICK)
+            {
+                const auto& click = *reinterpret_cast<const NMITEMACTIVATE*>(lparam);
+                if (click.iItem >= 0)
+                {
+                    POINT anchor = click.ptAction;
+                    ClientToScreen(results_, &anchor);
+                    OpenResultMenu(MAKELPARAM(anchor.x, anchor.y));
+                }
+                return TRUE;
+            }
             if (notification.hwndFrom == results_ && notification.code == NM_DBLCLK)
             {
                 const auto& doubleClick = *reinterpret_cast<const NMITEMACTIVATE*>(lparam);

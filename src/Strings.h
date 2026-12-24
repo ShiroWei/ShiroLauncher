@@ -94,6 +94,12 @@ inline constexpr Text search{ L"Search apps…", L"搜索应用…", L"搜尋應
 inline constexpr Text finding{ L"Finding apps…", L"正在查找应用…", L"正在尋找應用程式…", L"アプリを検出しています…", L"앱을 찾는 중…" };
 inline constexpr Text noApps{ L"No apps found", L"未找到应用", L"找不到應用程式", L"アプリが見つかりません", L"앱을 찾을 수 없음" };
 inline constexpr Text application{ L"Application", L"应用", L"應用程式", L"アプリ", L"앱" };
+inline constexpr Text resultOpen{ L"Open", L"打开", L"開啟", L"開く", L"열기" };
+inline constexpr Text resultRunAs{ L"Run as administrator", L"以管理员身份运行", L"以系統管理員身分執行", L"管理者として実行", L"관리자 권한으로 실행" };
+inline constexpr Text resultReveal{ L"Open file location", L"打开文件所在位置", L"開啟檔案位置", L"ファイルの場所を開く", L"파일 위치 열기" };
+inline constexpr Text resultCopyPath{ L"Copy path", L"复制路径", L"複製路徑", L"パスをコピー", L"경로 복사" };
+inline constexpr Text resultRevealFailed{ L"Could not open the file location.", L"无法打开文件所在位置。", L"無法開啟檔案位置。" };
+inline constexpr Text resultCopyFailed{ L"Could not copy the path.", L"无法复制路径。", L"無法複製路徑。" };
 inline constexpr Text launchFailed{ L"Windows could not open this shortcut.", L"Windows 无法打开此快捷方式。", L"Windows 無法開啟此捷徑。", L"Windows がこのショートカットを開けませんでした。", L"Windows에서 이 바로 가기를 열 수 없습니다." };
 inline constexpr Text windowFailed{ L"Unable to create the launcher window.", L"无法创建启动器窗口。", L"無法建立啟動器視窗。", L"ランチャーのウィンドウを作成できませんでした。", L"런처 창을 만들 수 없습니다." };
 inline constexpr Text indexFailed{ L"Unable to start the application index.", L"无法开始建立应用索引。", L"無法開始建立應用程式索引。", L"アプリのインデックス作成を開始できませんでした。", L"앱 인덱싱을 시작할 수 없습니다." };
