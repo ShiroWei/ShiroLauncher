@@ -34,14 +34,16 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Dwmapi.lib;Gdiplus.lib;Shell32.lib;Ole32.lib;Imm32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Crypt32.lib;Dwmapi.lib;Gdiplus.lib;Shell32.lib;Ole32.lib;Imm32.lib;WindowsApp.lib;Winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="SearchCommands.cpp" />
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="WindowsApps.cpp" />
     <ClInclude Include="Settings.h" />
+    <ClInclude Include="SearchCommands.h" />
     <ClInclude Include="Strings.h" />
     <ClInclude Include="Drawing.h" />
     <ClInclude Include="WindowsApps.h" />

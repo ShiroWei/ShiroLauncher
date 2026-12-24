@@ -40,6 +40,7 @@ struct Settings
     UINT hotkeyKey = VK_SPACE;
     Backdrop backdrop = Backdrop::Solid;
     I18n::Language language = I18n::Language::English;
+    std::wstring deepSeekKey;
 };
 
 std::filesystem::path ThemesFolder();
