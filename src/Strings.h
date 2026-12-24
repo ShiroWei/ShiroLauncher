@@ -45,7 +45,7 @@ inline constexpr Text deepSeekKey{ L"DeepSeek API key", L"DeepSeek API 密钥", 
 inline constexpr Text fileHint{ L"Type a file or folder name", L"输入文件或文件夹名称", L"輸入檔案或資料夾名稱" };
 inline constexpr Text findingFiles{ L"Searching your user folder…", L"正在搜索你的用户目录…", L"正在搜尋你的使用者資料夾…" };
 inline constexpr Text noFiles{ L"No matching files or folders found", L"未找到匹配的文件或文件夹", L"找不到符合的檔案或資料夾" };
-inline constexpr Text translateHint{ L"Type text to translate, then press Enter", L"输入要翻译的文字，再按回车", L"輸入要翻譯的文字，再按 Enter" };
+inline constexpr Text translateHint{ L"Type to translate automatically", L"输入文字，停顿后自动翻译", L"輸入文字，停頓後自動翻譯" };
 inline constexpr Text translatingMyMemory{ L"Translating with MyMemory…", L"正在使用 MyMemory 翻译…", L"正在使用 MyMemory 翻譯…" };
 inline constexpr Text myMemoryFailed{ L"MyMemory could not translate this text. Try a shorter query or try again later.", L"MyMemory 翻译失败，请缩短文字或稍后重试。", L"MyMemory 翻譯失敗，請縮短文字或稍後再試。" };
 inline constexpr Text translating{ L"Translating with DeepSeek…", L"正在使用 DeepSeek 翻译…", L"正在使用 DeepSeek 翻譯…" };
