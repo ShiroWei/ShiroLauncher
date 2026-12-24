@@ -19,6 +19,7 @@
 #include "Drawing.h"
 #include "SearchCommands.h"
 #include "ResultMenu.h"
+#include "WebApps.h"
 
 namespace
 {
@@ -105,7 +106,10 @@ private:
 class LauncherWindow
 {
 public:
-    LauncherWindow() = default;
+    LauncherWindow()
+    {
+        AddWebApps(apps_);
+    }
     LauncherWindow(const LauncherWindow&) = delete;
     LauncherWindow& operator=(const LauncherWindow&) = delete;
     ~LauncherWindow()
@@ -147,6 +151,7 @@ public:
             {
                 if (apartment.Succeeded())
                     pendingApps_ = IndexWindowsApps(stop);
+                AddWebApps(pendingApps_);
             }
             catch (const std::exception&)
             {
@@ -423,7 +428,34 @@ private:
         if (selection < 0 || static_cast<std::size_t>(selection) >= ResultCount())
             return;
 
-        ExecutePath(mode_ == SearchMode::Files ? files_[selection].path : apps_[matches_[selection]].shortcut, false);
+        if (const auto* web = ResultWebApp(selection))
+            OpenWebApp(*web);
+        else
+            ExecutePath(mode_ == SearchMode::Files ? files_[selection].path : apps_[matches_[selection]].shortcut, false);
+    }
+
+    static void AddWebApps(std::vector<WindowsApp>& apps)
+    {
+        for (const auto& web : webApps)
+            apps.push_back({ web.name, {}, web.id, {}, &web });
+    }
+
+    const WebApp* ResultWebApp(std::size_t row) const
+    {
+        return mode_ == SearchMode::Apps ? apps_[matches_[row]].web : nullptr;
+    }
+
+    void OpenWebApp(const WebApp& app)
+    {
+        if (StartWebApp(app))
+            Hide();
+        else
+        {
+            const bool nested = modal_;
+            modal_ = true;
+            MessageBoxW(window_, I18n::launchWebFailed[Language()], app.name, MB_OK | MB_ICONERROR);
+            modal_ = nested;
+        }
     }
 
     void ExecutePath(std::filesystem::path path, bool elevated)
@@ -468,9 +500,10 @@ private:
         if (row < 0 || static_cast<std::size_t>(row) >= ResultCount())
             return;
 
-        const bool app = mode_ == SearchMode::Apps;
+        const auto* web = ResultWebApp(row);
+        const bool app = mode_ == SearchMode::Apps && !web;
         // The popup runs a nested message loop. Keep the clicked path stable if results refresh.
-        const auto item = app ? apps_[matches_[row]].shortcut : files_[row].path;
+        const auto item = mode_ == SearchMode::Apps ? apps_[matches_[row]].shortcut : files_[row].path;
         SetFocus(results_);
         ListView_SetItemState(results_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_SetItemState(results_, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
@@ -479,38 +512,51 @@ private:
         std::vector<ResultMenuItem> actions{ { OpenResult, I18n::resultOpen[language], L'\uE8A7' } };
         if (app)
             actions.push_back({ RunResultAsAdmin, I18n::resultRunAs[language], L'\uEA18' });
-        actions.push_back({ RevealResult, I18n::resultReveal[language], L'\uE838', true });
-        actions.push_back({ CopyResultPath, I18n::resultCopyPath[language], L'\uE8C8' });
+        if (!web)
+            actions.push_back({ RevealResult, I18n::resultReveal[language], L'\uE838', true });
+        actions.push_back({ CopyResultPath, (web ? I18n::copyUrl : I18n::resultCopyPath)[language], L'\uE8C8' });
 
         modal_ = true;
         const auto action = ShowResultMenu(window_, anchor, actions, palette_);
         if (!window_)
             return;
-        if (action == OpenResult || action == RunResultAsAdmin)
+        if (web && action == OpenResult)
+            OpenWebApp(*web);
+        else if (action == OpenResult || action == RunResultAsAdmin)
         {
             ExecutePath(item, action == RunResultAsAdmin);
         }
         else if (action == RevealResult || action == CopyResultPath)
         {
-            const auto target = app ? ShortcutTarget(item) : item;
-            if (action == RevealResult)
+            if (web)
             {
-                PIDLIST_ABSOLUTE location = nullptr;
-                auto status = SHParseDisplayName(target.c_str(), nullptr, &location, 0, nullptr);
-                if (SUCCEEDED(status))
-                {
-                    status = SHOpenFolderAndSelectItems(location, 0, nullptr, 0);
-                    ILFree(location);
-                }
-                if (SUCCEEDED(status))
+                if (CopyText(web->url))
                     Hide();
                 else
-                    MessageBoxW(window_, I18n::resultRevealFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                    MessageBoxW(window_, I18n::resultCopyFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
             }
-            else if (CopyText(target.native()))
-                Hide();
             else
-                MessageBoxW(window_, I18n::resultCopyFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            {
+                const auto target = app ? ShortcutTarget(item) : item;
+                if (action == RevealResult)
+                {
+                    PIDLIST_ABSOLUTE location = nullptr;
+                    auto status = SHParseDisplayName(target.c_str(), nullptr, &location, 0, nullptr);
+                    if (SUCCEEDED(status))
+                    {
+                        status = SHOpenFolderAndSelectItems(location, 0, nullptr, 0);
+                        ILFree(location);
+                    }
+                    if (SUCCEEDED(status))
+                        Hide();
+                    else
+                        MessageBoxW(window_, I18n::resultRevealFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                }
+                else if (CopyText(target.native()))
+                    Hide();
+                else
+                    MessageBoxW(window_, I18n::resultCopyFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            }
         }
         modal_ = false;
         if (IsWindowVisible(window_))
@@ -591,6 +637,13 @@ private:
                     return;
                 for (std::size_t i = 0; i < apps_.size() && !stop.stop_requested(); ++i)
                 {
+                    if (apps_[i].web)
+                    {
+                        SHSTOCKICONINFO icon{ sizeof(icon) };
+                        if (SUCCEEDED(SHGetStockIconInfo(SIID_WORLD, SHGSI_SYSICONINDEX, &icon)))
+                            PostMessageW(window_, iconsReady, i, icon.iSysImageIndex);
+                        continue;
+                    }
                     SHFILEINFOW info{};
                     const auto list = SHGetFileInfoW(apps_[i].shortcut.c_str(), 0, &info, sizeof(info),
                         SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
@@ -817,6 +870,7 @@ private:
         }
         row.left += Dip(13);
         row.right -= Dip(13);
+        const auto* web = ResultWebApp(index);
         if (settings_.showIcons && mode_ == SearchMode::Apps)
         {
             const auto app = matches_[index];
@@ -843,7 +897,7 @@ private:
         if (captionFont_)
             SelectObject(dc, captionFont_.get());
         SetTextColor(dc, palette_.subtitle);
-        const auto detail = mode_ == SearchMode::Files ? files_[index].path.c_str() :
+        const auto detail = web ? I18n::website[Language()] : mode_ == SearchMode::Files ? files_[index].path.c_str() :
             (mode_ == SearchMode::Translation ? I18n::copyTranslation : I18n::application)[Language()];
         DrawTextW(dc, detail, -1, &subtitle, mode_ == SearchMode::Files ?
             DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_PATH_ELLIPSIS : textFlags);
@@ -1222,12 +1276,22 @@ private:
 };
 }
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
 {
     const ComApartment apartment;
+    if (!apartment.Succeeded())
+        return 1;
+    const auto command = Trim(commandLine);
+    if (command.starts_with(webAppArgument))
+    {
+        for (const auto& app : webApps)
+            if (command.substr(webAppArgument.size()) == app.id)
+                return RunWebApp(instance, app, LoadSettings());
+        return 1;
+    }
     const Drawing::Session drawing;
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_HOTKEY_CLASS };
-    if (!apartment.Succeeded() || !InitCommonControlsEx(&controls))
+    if (!InitCommonControlsEx(&controls))
         return 1;
 
     LauncherWindow launcher;
