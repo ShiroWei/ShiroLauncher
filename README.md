@@ -1,6 +1,27 @@
 # ShiroLauncher
 
-ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。它在后台索引当前用户和公共开始菜单中的快捷方式，并通过 Windows Shell 打开原始快捷方式。
+ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出，输入应用名、拼音或命令，打开本地应用和常用网页，也可以直接查看译文。
+
+![搜索 Monkeytype，结果显示站点图标和网页应用标记](docs/screenshots/web-result.png)
+
+## 可以这样试
+
+| 输入或操作 | 效果 |
+| --- | --- |
+| `weixin` 或 `wx` | 用拼音或首字母查找已安装的微信。 |
+| `f .codex` | 在当前 Windows 用户目录里找文件或文件夹，包括隐藏项。 |
+| `w happy->ja` | 停打后自动译成日语，按回车复制。默认使用免密钥的 MyMemory。 |
+| `ChatGPT` 或 `monkeytype` | 选中「网页应用」，回车在独立窗口打开。 |
+| 右键应用结果 | 打开、以管理员身份运行、定位文件或复制路径。 |
+
+![输入 w happy 到日语的命令后显示译文「うれしい」](docs/screenshots/translation.png)
+
+## 界面预览
+
+圆角右键菜单跟随当前主题。双栏设置可调整热键、登录自启、配色、窗口材质和五种界面语言。
+
+<img src="docs/screenshots/result-menu.png" alt="深色圆角右键菜单" width="208">
+<img src="docs/screenshots/settings.png" alt="简体中文双栏设置页" width="450">
 
 ## 使用
 
