@@ -29,6 +29,8 @@ constexpr UINT iconsReady = WM_APP + 3;
 constexpr UINT settingsClosed = WM_APP + 5;
 constexpr UINT commandReady = WM_APP + 6;
 constexpr UINT_PTR fileSearchTimer = 1;
+constexpr UINT_PTR translationTimer = 2;
+constexpr UINT translationDelay = 500;
 constexpr int searchHeight = 64;
 constexpr int resultTop = 76;
 constexpr int resultHeight = 48;
@@ -161,7 +163,13 @@ private:
         if (message == WM_IME_STARTCOMPOSITION)
             self.composing_ = true;
         if (message == WM_IME_ENDCOMPOSITION)
+        {
             self.composing_ = false;
+            const auto result = DefSubclassProc(window, message, wparam, lparam);
+            if (self.mode_ == SearchMode::Translation && self.translation_.empty())
+                self.ScheduleTranslation();
+            return result;
+        }
         if (message == WM_KEYDOWN && !self.composing_ && !self.IsComposing())
         {
             if (wparam == VK_OEM_COMMA && (GetKeyState(VK_CONTROL) & 0x8000))
@@ -212,6 +220,7 @@ private:
         {
             ++queryGeneration_;
             KillTimer(window_, fileSearchTimer);
+            KillTimer(window_, translationTimer);
             commandWorker_.request_stop();
             mode_ = mode;
             commandQuery_ = content;
@@ -222,6 +231,13 @@ private:
             filesPending_ = mode_ == SearchMode::Files && !content.empty();
             if (filesPending_)
                 SetTimer(window_, fileSearchTimer, 220, nullptr);
+            if (mode_ == SearchMode::Translation && !content.empty())
+            {
+                if (commandQuery_ == cachedTranslationQuery_)
+                    translation_ = cachedTranslation_;
+                else
+                    ScheduleTranslation();
+            }
         }
         expanded_ = mode_ != SearchMode::Apps || !content.empty();
         matches_ = mode_ == SearchMode::Apps && expanded_ ? SearchWindowsApps(apps_, content) : std::vector<std::size_t>{};
@@ -292,10 +308,23 @@ private:
         });
     }
 
+    void ScheduleTranslation()
+    {
+        translationDue_ = GetTickCount64() + translationDelay;
+        SetTimer(window_, translationTimer, translationDelay, nullptr);
+    }
+
     void StartTranslation()
     {
-        if (commandQuery_.empty() || commandWorker_.joinable())
+        if (mode_ != SearchMode::Translation || !IsWindowVisible(window_) || commandQuery_.empty() ||
+            !translation_.empty() || translationPending_)
+        {
+            KillTimer(window_, translationTimer);
             return;
+        }
+        if (modal_ || composing_ || IsComposing() || commandWorker_.joinable() || GetTickCount64() < translationDue_)
+            return;
+        KillTimer(window_, translationTimer);
         auto [text, target] = TranslationInput(commandQuery_, !settings_.deepSeekKey.empty());
         if (text.empty())
             return;
@@ -353,8 +382,8 @@ private:
         if (mode_ == SearchMode::Translation)
         {
             if (translation_.empty())
-                StartTranslation();
-            else if (CopyTranslation())
+                return;
+            if (CopyTranslation())
                 Hide();
             else
             {
@@ -394,6 +423,7 @@ private:
         {
             ApplyLanguage();
             ApplyPalette();
+            RefreshRows();
             StartIcons();
         }
         modal_ = false;
@@ -419,6 +449,20 @@ private:
                 UnregisterHotKey(window_, hotkeyId_);
             hotkeyId_ = newId;
             hotkeyRegistered_ = true;
+        }
+        if (settings_.deepSeekKey != updated.deepSeekKey)
+        {
+            cachedTranslationQuery_.clear();
+            cachedTranslation_.clear();
+            if (mode_ == SearchMode::Translation)
+            {
+                ++queryGeneration_;
+                commandWorker_.request_stop();
+                translation_.clear();
+                translationFailed_ = false;
+                translationPending_ = false;
+                ScheduleTranslation();
+            }
         }
         settings_ = updated;
         return nullptr;
@@ -782,12 +826,22 @@ private:
         SetForegroundWindow(window_);
         if (GetForegroundWindow() == window_)
             SetFocus(edit_);
+        if (mode_ == SearchMode::Translation && translation_.empty() && !translationPending_)
+            ScheduleTranslation();
     }
 
     void Hide()
     {
         if (IsWindowVisible(window_))
         {
+            KillTimer(window_, translationTimer);
+            if (mode_ == SearchMode::Translation && translationPending_)
+            {
+                ++queryGeneration_;
+                commandWorker_.request_stop();
+                translationPending_ = false;
+                RefreshRows();
+            }
             ShowWindow(window_, SW_HIDE);
             if (settings_.clearOnHide)
                 SetWindowTextW(edit_, L"");
@@ -915,6 +969,8 @@ private:
         case WM_TIMER:
             if (wparam == fileSearchTimer && mode_ == SearchMode::Files && filesPending_)
                 StartFileSearch();
+            else if (wparam == translationTimer)
+                StartTranslation();
             return 0;
         case commandReady:
             commandWorker_.join();
@@ -930,6 +986,11 @@ private:
                 translation_ = std::move(pendingTranslation_);
                 translationPending_ = false;
                 translationFailed_ = translation_.empty();
+                if (!translationFailed_)
+                {
+                    cachedTranslationQuery_ = commandQuery_;
+                    cachedTranslation_ = translation_;
+                }
             }
             RefreshRows();
             return 0;
@@ -957,6 +1018,7 @@ private:
             return 0;
         case WM_DESTROY:
             KillTimer(window_, fileSearchTimer);
+            KillTimer(window_, translationTimer);
             if (commandWorker_.joinable())
             {
                 commandWorker_.request_stop();
@@ -1024,6 +1086,9 @@ private:
     std::vector<FileResult> files_;
     std::vector<FileResult> pendingFiles_;
     std::wstring translation_;
+    std::wstring cachedTranslationQuery_;
+    std::wstring cachedTranslation_;
+    ULONGLONG translationDue_{};
     std::wstring pendingTranslation_;
     std::jthread commandWorker_;
 };
