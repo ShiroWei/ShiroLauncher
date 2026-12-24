@@ -23,6 +23,7 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 ## 搜索命令
 
 - 搜索 `todo`、`onenote`、`monkeytype` 或 `keybr`，选中标为「网页应用」的结果后按回车，会在独立的 WebView2 窗口打开。网页结果右键可复制网址。网页数据保存在 `%LOCALAPPDATA%\ShiroLauncher\WebView2`，网站登录由网站自身处理。
+- AI 网页入口包括 ChatGPT、Claude、Gemini、DeepSeek、豆包、通义千问、Kimi 和腾讯元宝。网页窗口顶部提供返回、刷新、当前域名和在系统浏览器打开。首次打开前显示站点字母图标，成功读取站点 favicon 后会缓存到本机供窗口和搜索结果使用。
 - 输入 `f .codex` 按名称搜索当前 Windows 用户目录下的文件和文件夹，包含隐藏项，回车打开选中结果。后台搜索最多扫描约 1.2 秒或 10 万个条目，返回最多 40 项，精确匹配优先。目录重解析点会作为候选出现，其内容不会被递归扫描。
 - 输入 `w happy`，停打约半秒后自动翻译。译文出现后按回车复制。默认使用 [MyMemory 公开 API](https://mymemory.translated.net/doc/spec.php)，无需密钥。也可在「设置 → 外观」填写 DeepSeek API 密钥并保存，启用 DeepSeek。停打后原文会发送给当前服务，密钥以 Windows DPAPI 加密保存在本机。
 - 可输入 `w happy->ja` 指定目标语种，支持 `zhs`、`zht`、`en`、`ja`、`ko`、`fr`、`ru`。MyMemory 首版根据字形识别中、日、韩文，其余按英文处理。默认英文译成简体中文，中、日、韩文译成英文。单次最多 500 个 UTF-8 字节，匿名额度由 [MyMemory](https://mymemory.translated.net/doc/usagelimits.php) 执行（每天 5,000 字符）。
@@ -52,7 +53,7 @@ msbuild ShiroLauncher.sln /restore /p:RestorePackagesConfig=true /p:Configuratio
 | 项目 | 参考的设计 | 本项目的实现与许可边界 |
 | --- | --- | --- |
 | [PowerToys Run v0.102.0](https://github.com/microsoft/PowerToys/tree/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher) | 热键搜索窗口、Program 插件的应用发现和启动行为、用关键词进入文件搜索。 | 使用 Windows 公共 API 独立实现。上游 Launcher 为 [MIT](https://github.com/microsoft/PowerToys/blob/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher/LICENSE)。 |
-| [YYZTools](https://github.com/jearry/yyzTools) | 从启动器搜索本地文件和文件夹、从独立网页窗口使用工具。首批四个网页入口参考本机安装的 `Modules/Web`。 | 文件搜索用 Win32 枚举，网页窗口用微软 WebView2 SDK，均在本工程实现。网页条目使用公开站点地址。YYZTools 的命令面板和文件索引引擎属于专有组件，[MIT 条款仅适用于列出的开源目录](https://github.com/jearry/yyzTools/blob/ae8680e982143d8256989440c215f9344cf031fa/LICENSE)。 |
+| [YYZTools](https://github.com/jearry/yyzTools) | 从启动器搜索本地文件和文件夹、从独立网页窗口使用工具。网站选择参考本机安装的 `Modules/Web` 和 `Modules/AI`。 | 文件搜索用 Win32 枚举，网页窗口用微软 WebView2 SDK，均在本工程实现。网页条目使用公开站点地址，图标由 WebView2 从站点读取，未引入模块内嵌的 PNG。YYZTools 的命令面板和文件索引引擎属于专有组件，[MIT 条款仅适用于列出的开源目录](https://github.com/jearry/yyzTools/blob/ae8680e982143d8256989440c215f9344cf031fa/LICENSE)。 |
 | [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator/tree/c1e289ff41737d939cd9893c169e6f81f7ff52bd) | 停打后翻译、`->ja` 等目标语种后缀和回车复制。 | 停打检测、命令解析、结果展示和翻译请求均在本工程实现。上游项目为 [MIT](https://github.com/N0I0C0K/PowerTranslator/blob/c1e289ff41737d939cd9893c169e6f81f7ff52bd/LICENSE)。 |
 
 **直接复用记录**　当前实现未引入上述项目的源码、二进制或美术素材。若以后复制或移植 MIT 代码，应记录原仓库、提交、文件、改动范围，随副本或实质性部分保留适用的版权声明和完整许可文本，并核对第三方通知。专有组件只有在取得相应授权后才能复用。
