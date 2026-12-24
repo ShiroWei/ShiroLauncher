@@ -18,6 +18,11 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 
 中文应用名可用全拼或首字母搜索。例如用 `weixin`、`wei xin` 或 `wx` 查找「微信」。拼音由 Windows 自带的 ICU 生成，多音字使用系统给出的读音。缺少相应 ICU 功能的系统仍可按应用原名搜索。
 
+## 搜索命令
+
+- 输入 `f .codex` 按名称搜索当前 Windows 用户目录下的文件和文件夹，包含隐藏项，回车打开选中结果。后台搜索最多扫描约 1.2 秒或 10 万个条目，返回最多 40 项，精确匹配优先。目录重解析点会作为候选出现，其内容不会被递归扫描。
+- 在「设置 → 外观」填写 DeepSeek API 密钥并保存。输入 `w happy` 后按回车发送原文到 DeepSeek，翻译完成后再按一次回车复制译文。默认自动中英互译，也可输入 `w happy->ja` 指定语言。支持 `zhs`、`zht`、`en`、`ja`、`ko`、`fr`、`ru`。密钥以 Windows DPAPI 加密保存在本机设置。
+
 ## 主题
 
 内置 Light 和 Dark。要创建自定义主题，复制 [Light.ini](themes/Light.ini) 或 [Dark.ini](themes/Dark.ini)，以新文件名放到 `%LOCALAPPDATA%\ShiroLauncher\Themes`。设置里有打开该目录的按钮。文件名会出现在主题下拉列表。
@@ -39,3 +44,5 @@ msbuild ShiroLauncher.sln /t:Build /p:Configuration=Release /p:Platform=x64
 ## 来源
 
 PowerToys Run 的窗口交互及 Program 插件的应用发现和启动行为是首版设计参考。本工程的实现使用 Windows 公共 API，未复制 PowerToys 源文件。[PowerToys v0.102.0](https://github.com/microsoft/PowerToys/tree/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher)
+
+翻译命令的目标语种后缀和回车复制交互参考了 [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator)。

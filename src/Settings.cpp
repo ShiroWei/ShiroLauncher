@@ -6,6 +6,7 @@
 #include <shlobj.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <wincrypt.h>
 
 #include <algorithm>
 #include <fstream>
@@ -94,6 +95,44 @@ COLORREF ReadColor(const std::filesystem::path& file, const wchar_t* key, COLORR
     }
     return RGB(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
 }
+
+std::wstring ReadDeepSeekKey(const std::filesystem::path& file)
+{
+    wchar_t encoded[4096]{};
+    GetPrivateProfileStringW(L"Launcher", L"DeepSeekKey", L"", encoded, static_cast<DWORD>(std::size(encoded)), file.c_str());
+    BYTE bytes[3072]{};
+    DWORD count = sizeof(bytes);
+    DATA_BLOB decoded{};
+    if (!*encoded || !CryptStringToBinaryW(encoded, 0, CRYPT_STRING_BASE64, bytes, &count, nullptr, nullptr))
+        return {};
+    DATA_BLOB protectedKey{ count, bytes };
+    if (!CryptUnprotectData(&protectedKey, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &decoded))
+        return {};
+    const std::unique_ptr<void, decltype(&LocalFree)> released(decoded.pbData, LocalFree);
+    if (decoded.cbData % sizeof(wchar_t))
+        return {};
+    return { reinterpret_cast<const wchar_t*>(decoded.pbData), decoded.cbData / sizeof(wchar_t) };
+}
+
+bool ProtectDeepSeekKey(std::wstring& key)
+{
+    if (key.empty())
+        return true;
+    DATA_BLOB data{ static_cast<DWORD>(key.size() * sizeof(wchar_t)), reinterpret_cast<BYTE*>(key.data()) };
+    DATA_BLOB encrypted{};
+    if (!CryptProtectData(&data, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &encrypted))
+        return false;
+    const std::unique_ptr<void, decltype(&LocalFree)> released(encrypted.pbData, LocalFree);
+    constexpr DWORD format = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+    DWORD length = 0;
+    if (!CryptBinaryToStringW(encrypted.pbData, encrypted.cbData, format, nullptr, &length))
+        return false;
+    key.resize(length);
+    if (!CryptBinaryToStringW(encrypted.pbData, encrypted.cbData, format, key.data(), &length))
+        return false;
+    key.resize(length);
+    return true;
+}
 }
 
 std::filesystem::path ThemesFolder()
@@ -172,6 +211,7 @@ Settings LoadSettings()
     if (folder.empty())
         return settings;
     const auto file = folder / L"Settings.ini";
+    settings.deepSeekKey = ReadDeepSeekKey(file);
     const auto language = ReadValue(file, L"Launcher", L"Language");
     for (std::size_t i = 0; i < I18n::languages.size(); ++i)
         if (SameName(language, I18n::languages[i].tag))
@@ -205,6 +245,9 @@ Settings LoadSettings()
 
 bool SaveSettings(const Settings& settings)
 {
+    auto protectedKey = settings.deepSeekKey;
+    if (!ProtectDeepSeekKey(protectedKey))
+        return false;
     const auto folder = DataFolder();
     if (folder.empty())
         return false;
@@ -215,6 +258,7 @@ bool SaveSettings(const Settings& settings)
     const auto file = folder / L"Settings.ini";
     const auto temporary = folder / (L"Settings-" + std::to_wstring(GetCurrentProcessId()) + L".tmp");
     const std::wstring content = L"\uFEFF[Launcher]\r\nTheme=" + settings.theme +
+        L"\r\nDeepSeekKey=" + protectedKey +
         L"\r\nLanguage=" + I18n::languages[static_cast<std::size_t>(settings.language)].tag +
         L"\r\nBackdrop=" + backdropNames[static_cast<int>(settings.backdrop)] +
         L"\r\nHideOnBlur=" + (settings.hideOnBlur ? L"1" : L"0") +
@@ -326,6 +370,7 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
         { IDC_LANGUAGE_LABEL, &I18n::languageLabel }, { IDC_THEME_LABEL, &I18n::theme },
         { IDC_BACKDROP_LABEL, &I18n::material }, { IDC_THEME_FOLDER_LABEL, &I18n::customThemes },
         { IDC_THEMES_FOLDER, &I18n::openFolder }, { IDC_HOTKEY_LABEL, &I18n::hotkey },
+        { IDC_DEEPSEEK_LABEL, &I18n::deepSeekKey },
         { IDC_HIDE_ON_BLUR, &I18n::hideOnBlur }, { IDC_CLEAR_ON_HIDE, &I18n::clearOnHide },
         { IDC_SHOW_ICONS, &I18n::showIcons }, { IDC_START_WITH_WINDOWS, &I18n::startup },
         { IDCANCEL, &I18n::cancel }, { IDOK, &I18n::save }
@@ -350,7 +395,8 @@ void ShowSettingsPage(HWND dialog, DialogState& state)
 {
     state.appearance = SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0) != 1;
     for (const int id : { IDC_APPEARANCE_HEADING, IDC_LANGUAGE_LABEL, IDC_THEME_LABEL, IDC_BACKDROP_LABEL,
-             IDC_THEME_FOLDER_LABEL, IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER })
+             IDC_THEME_FOLDER_LABEL, IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER,
+             IDC_DEEPSEEK_LABEL, IDC_DEEPSEEK_KEY })
         ShowWindow(GetDlgItem(dialog, id), state.appearance ? SW_SHOWNA : SW_HIDE);
     for (const int id : { IDC_INTERACTION_HEADING, IDC_HOTKEY_LABEL, IDC_HOTKEY,
              IDC_HIDE_ON_BLUR, IDC_CLEAR_ON_HIDE, IDC_SHOW_ICONS, IDC_START_WITH_WINDOWS })
@@ -551,7 +597,7 @@ void PaintSettings(HWND dialog, const DialogState& state)
     const int radius = MulDiv(12, GetDpiForWindow(dialog), 96);
     const auto divider = state.palette.divider;
     FillSurface(dc, { sidebar.right, content.top, sidebar.right + 1, content.bottom }, divider);
-    for (const int y : { 45, 77, 109, 141 })
+    for (const int y : { 45, 77, 109, 141, 173 })
     {
         if (!state.appearance && y != 45)
             break;
@@ -703,6 +749,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         const auto& settings = state.settings;
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
         state.language = settings.language;
+        SendDlgItemMessageW(dialog, IDC_DEEPSEEK_KEY, EM_SETLIMITTEXT, 256, 0);
+        SetDlgItemTextW(dialog, IDC_DEEPSEEK_KEY, settings.deepSeekKey.c_str());
         for (const auto& option : I18n::languages)
             SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option.name));
         SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_SETCURSEL, static_cast<WPARAM>(state.language), 0);
@@ -834,12 +882,18 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             SetFocus(GetDlgItem(dialog, IDC_HOTKEY));
             return TRUE;
         }
+        wchar_t keyText[257]{};
+        GetDlgItemTextW(dialog, IDC_DEEPSEEK_KEY, keyText, static_cast<int>(std::size(keyText)));
+        const std::wstring_view rawKey(keyText);
+        const auto first = rawKey.find_first_not_of(L" \t");
+        const auto apiKey = first == std::wstring_view::npos ? std::wstring{} :
+            std::wstring(rawKey.substr(first, rawKey.find_last_not_of(L" \t") - first + 1));
         Settings updated{
             SelectedTheme(dialog),
             IsDlgButtonChecked(dialog, IDC_HIDE_ON_BLUR) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
-            modifiers, key, SelectedBackdrop(dialog), state.language
+            modifiers, key, SelectedBackdrop(dialog), state.language, apiKey
         };
         if (const auto error = state.apply(updated))
         {

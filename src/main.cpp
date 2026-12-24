@@ -17,6 +17,7 @@
 #include "WindowsApps.h"
 #include "Settings.h"
 #include "Drawing.h"
+#include "SearchCommands.h"
 
 namespace
 {
@@ -26,12 +27,41 @@ constexpr int settingsButtonId = 102;
 constexpr UINT hideOnBlur = WM_APP + 2;
 constexpr UINT iconsReady = WM_APP + 3;
 constexpr UINT settingsClosed = WM_APP + 5;
+constexpr UINT commandReady = WM_APP + 6;
+constexpr UINT_PTR fileSearchTimer = 1;
 constexpr int searchHeight = 64;
 constexpr int resultTop = 76;
 constexpr int resultHeight = 48;
 constexpr int resultBottom = 10;
 
 using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)>;
+
+enum class SearchMode { Apps, Files, Translation };
+
+std::wstring_view Trim(std::wstring_view query)
+{
+    constexpr std::wstring_view spaces = L" \t\u3000";
+    const auto first = query.find_first_not_of(spaces);
+    return first == query.npos ? std::wstring_view{} : query.substr(first, query.find_last_not_of(spaces) - first + 1);
+}
+
+std::pair<std::wstring, std::wstring> TranslationInput(std::wstring_view query)
+{
+    const auto arrow = query.rfind(L"->");
+    if (arrow != query.npos)
+    {
+        constexpr std::pair<std::wstring_view, std::wstring_view> targets[]{
+            { L"zhs", L"Simplified Chinese" }, { L"zht", L"Traditional Chinese" },
+            { L"en", L"English" }, { L"ja", L"Japanese" }, { L"ko", L"Korean" },
+            { L"fr", L"French" }, { L"ru", L"Russian" }
+        };
+        const auto code = Trim(query.substr(arrow + 2));
+        for (const auto& [tag, language] : targets)
+            if (code == tag)
+                return { std::wstring(Trim(query.substr(0, arrow))), std::wstring(language) };
+    }
+    return { std::wstring(query), L"Simplified Chinese if the source is not Chinese; otherwise English" };
+}
 using Brush = std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)>;
 using ImageList = std::unique_ptr<std::remove_pointer_t<HIMAGELIST>, decltype(&ImageList_Destroy)>;
 
@@ -167,27 +197,138 @@ private:
     {
         wchar_t query[257]{};
         GetWindowTextW(edit_, query, static_cast<int>(std::size(query)));
-        expanded_ = std::wstring_view(query).find_first_not_of(L" \t\u3000") != std::wstring_view::npos;
-        matches_ = expanded_ ? SearchWindowsApps(apps_, query) : std::vector<std::size_t>{};
+        const std::wstring_view raw(query);
+        auto mode = SearchMode::Apps;
+        if (raw.size() >= 2 && std::wstring_view(L" \t\u3000").find(raw[1]) != std::wstring_view::npos)
+        {
+            if (raw[0] == L'f' || raw[0] == L'F')
+                mode = SearchMode::Files;
+            else if (raw[0] == L'w' || raw[0] == L'W')
+                mode = SearchMode::Translation;
+        }
+        const auto content = Trim(mode == SearchMode::Apps ? raw : raw.substr(2));
+        if (mode != mode_ || content != commandQuery_)
+        {
+            ++queryGeneration_;
+            KillTimer(window_, fileSearchTimer);
+            commandWorker_.request_stop();
+            mode_ = mode;
+            commandQuery_ = content;
+            files_.clear();
+            translation_.clear();
+            translationFailed_ = false;
+            translationPending_ = false;
+            filesPending_ = mode_ == SearchMode::Files && !content.empty();
+            if (filesPending_)
+                SetTimer(window_, fileSearchTimer, 220, nullptr);
+        }
+        expanded_ = mode_ != SearchMode::Apps || !content.empty();
+        matches_ = mode_ == SearchMode::Apps && expanded_ ? SearchWindowsApps(apps_, content) : std::vector<std::size_t>{};
+        RefreshRows();
+    }
+
+    void RefreshRows()
+    {
         SendMessageW(results_, WM_SETREDRAW, FALSE, 0);
         ListView_DeleteAllItems(results_);
-        for (std::size_t i = 0; i < matches_.size(); ++i)
+        for (std::size_t i = 0; i < ResultCount(); ++i)
         {
             LVITEMW item{};
             item.mask = LVIF_TEXT;
             item.iItem = static_cast<int>(i);
-            item.pszText = apps_[matches_[i]].name.data();
+            item.pszText = const_cast<wchar_t*>(ResultTitle(i).c_str());
             ListView_InsertItem(results_, &item);
         }
-        if (!matches_.empty())
+        if (ResultCount())
             ListView_SetItemState(results_, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         SendMessageW(results_, WM_SETREDRAW, TRUE, 0);
         FitResultColumn();
         InvalidateRect(results_, nullptr, TRUE);
-        SetWindowTextW(empty_, (indexComplete_ ? I18n::noApps : I18n::finding)[Language()]);
+        SetWindowTextW(empty_, StatusText());
         ResizeToQuery();
-        ShowWindow(empty_, expanded_ && matches_.empty() ? SW_SHOWNA : SW_HIDE);
-        ShowWindow(results_, matches_.empty() ? SW_HIDE : SW_SHOWNA);
+        ShowWindow(empty_, expanded_ && !ResultCount() ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(results_, ResultCount() ? SW_SHOWNA : SW_HIDE);
+    }
+
+    std::size_t ResultCount() const
+    {
+        if (mode_ == SearchMode::Files)
+            return files_.size();
+        if (mode_ == SearchMode::Translation)
+            return translation_.empty() ? 0 : 1;
+        return matches_.size();
+    }
+
+    const std::wstring& ResultTitle(std::size_t index) const
+    {
+        if (mode_ == SearchMode::Files)
+            return files_[index].name;
+        if (mode_ == SearchMode::Translation)
+            return translation_;
+        return apps_[matches_[index]].name;
+    }
+
+    const wchar_t* StatusText() const
+    {
+        if (mode_ == SearchMode::Files)
+            return (filesPending_ ? I18n::findingFiles : commandQuery_.empty() ? I18n::fileHint : I18n::noFiles)[Language()];
+        if (mode_ == SearchMode::Translation)
+            return (settings_.deepSeekKey.empty() ? I18n::translateKeyNeeded : translationPending_ ? I18n::translating :
+                translationFailed_ ? I18n::translateFailed : I18n::translateHint)[Language()];
+        return (indexComplete_ ? I18n::noApps : I18n::finding)[Language()];
+    }
+
+    void StartFileSearch()
+    {
+        if (commandWorker_.joinable())
+            return;
+        KillTimer(window_, fileSearchTimer);
+        commandWorker_ = std::jthread([this, query = commandQuery_, generation = queryGeneration_](std::stop_token stop) {
+            try { pendingFiles_ = FindProfileFiles(query, stop); }
+            catch (const std::exception&) { pendingFiles_.clear(); }
+            PostMessageW(window_, commandReady, generation, static_cast<LPARAM>(SearchMode::Files));
+        });
+    }
+
+    void StartTranslation()
+    {
+        if (settings_.deepSeekKey.empty() || commandQuery_.empty() || commandWorker_.joinable())
+            return;
+        auto [text, target] = TranslationInput(commandQuery_);
+        if (text.empty())
+            return;
+        translationFailed_ = false;
+        translationPending_ = true;
+        RefreshRows();
+        commandWorker_ = std::jthread([this, text = std::move(text), target = std::move(target),
+            key = settings_.deepSeekKey, generation = queryGeneration_](std::stop_token stop) {
+            try { pendingTranslation_ = TranslateWithDeepSeek(text, target, key, stop); }
+            catch (const std::exception&) { pendingTranslation_.clear(); }
+            PostMessageW(window_, commandReady, generation, static_cast<LPARAM>(SearchMode::Translation));
+        });
+    }
+
+    bool CopyTranslation() const
+    {
+        const auto bytes = (translation_.size() + 1) * sizeof(wchar_t);
+        auto memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        if (!memory)
+            return false;
+        auto* storage = static_cast<wchar_t*>(GlobalLock(memory));
+        if (storage)
+        {
+            std::copy_n(translation_.c_str(), translation_.size() + 1, storage);
+            GlobalUnlock(memory);
+            if (OpenClipboard(window_))
+            {
+                const bool copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+                CloseClipboard();
+                if (copied)
+                    return true;
+            }
+        }
+        GlobalFree(memory);
+        return false;
     }
 
     void SelectNext(int direction) const
@@ -203,15 +344,29 @@ private:
 
     void LaunchSelection()
     {
+        if (mode_ == SearchMode::Translation)
+        {
+            if (translation_.empty())
+                StartTranslation();
+            else if (CopyTranslation())
+                Hide();
+            else
+            {
+                modal_ = true;
+                MessageBoxW(window_, I18n::copyFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                modal_ = false;
+            }
+            return;
+        }
         const int selection = ListView_GetNextItem(results_, -1, LVNI_SELECTED);
-        if (selection < 0 || static_cast<std::size_t>(selection) >= matches_.size())
+        if (selection < 0 || static_cast<std::size_t>(selection) >= ResultCount())
             return;
 
         SHELLEXECUTEINFOW execution{};
         execution.cbSize = sizeof(execution);
         execution.fMask = SEE_MASK_FLAG_NO_UI;
         execution.hwnd = window_;
-        execution.lpFile = apps_[matches_[selection]].shortcut.c_str();
+        execution.lpFile = mode_ == SearchMode::Files ? files_[selection].path.c_str() : apps_[matches_[selection]].shortcut.c_str();
         execution.nShow = SW_SHOWNORMAL;
         modal_ = true;
         const BOOL launched = ShellExecuteExW(&execution);
@@ -335,7 +490,7 @@ private:
     {
         SetWindowTextW(close_, I18n::closeLauncher[Language()]);
         SetWindowTextW(settingsButton_, I18n::openSettings[Language()]);
-        SetWindowTextW(empty_, (indexComplete_ ? I18n::noApps : I18n::finding)[Language()]);
+        SetWindowTextW(empty_, StatusText());
         SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(I18n::search[Language()]));
     }
 
@@ -477,7 +632,7 @@ private:
         if (draw.nmcd.dwDrawStage != CDDS_ITEMPREPAINT)
             return CDRF_DODEFAULT;
         const auto index = static_cast<int>(draw.nmcd.dwItemSpec);
-        if (index < 0 || static_cast<std::size_t>(index) >= matches_.size())
+        if (index < 0 || static_cast<std::size_t>(index) >= ResultCount())
             return CDRF_DODEFAULT;
 
         const HDC dc = draw.nmcd.hdc;
@@ -502,9 +657,9 @@ private:
         }
         row.left += Dip(13);
         row.right -= Dip(13);
-        const auto app = matches_[index];
-        if (settings_.showIcons)
+        if (settings_.showIcons && mode_ == SearchMode::Apps)
         {
+            const auto app = matches_[index];
             const int size = Dip(24);
             HICON icon = nullptr;
             if (appIcons_.size() > app && appIcons_[app] >= 0 && shellIcons_)
@@ -519,7 +674,7 @@ private:
         }
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, selected ? palette_.selectedText : palette_.text);
-        const auto& name = apps_[app].name;
+        const auto& name = ResultTitle(index);
         const int center = (row.top + row.bottom) / 2;
         RECT title{ row.left, center - Dip(19), row.right, center + Dip(3) };
         RECT subtitle{ row.left, center + Dip(2), row.right, center + Dip(19) };
@@ -528,7 +683,10 @@ private:
         if (captionFont_)
             SelectObject(dc, captionFont_.get());
         SetTextColor(dc, palette_.subtitle);
-        DrawTextW(dc, I18n::application[Language()], -1, &subtitle, textFlags);
+        const auto detail = mode_ == SearchMode::Files ? files_[index].path.c_str() :
+            (mode_ == SearchMode::Translation ? I18n::copyTranslation : I18n::application)[Language()];
+        DrawTextW(dc, detail, -1, &subtitle, mode_ == SearchMode::Files ?
+            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_PATH_ELLIPSIS : textFlags);
         if (selected && GetFocus() == results_)
         {
             InflateRect(&row, Dip(8), -Dip(3));
@@ -577,7 +735,7 @@ private:
     {
         if (!expanded_)
             return Dip(searchHeight);
-        const int rows = std::clamp(static_cast<int>(matches_.size()), 1, 8);
+        const int rows = std::clamp(static_cast<int>(ResultCount()), 1, 8);
         return Dip(resultTop) + Dip(resultHeight) * rows + Dip(resultBottom);
     }
 
@@ -748,13 +906,34 @@ private:
             UpdateResults();
             StartIcons();
             return 0;
+        case WM_TIMER:
+            if (wparam == fileSearchTimer && mode_ == SearchMode::Files && filesPending_)
+                StartFileSearch();
+            return 0;
+        case commandReady:
+            commandWorker_.join();
+            if (wparam != queryGeneration_)
+                return 0;
+            if (static_cast<SearchMode>(lparam) == SearchMode::Files)
+            {
+                files_ = std::move(pendingFiles_);
+                filesPending_ = false;
+            }
+            else
+            {
+                translation_ = std::move(pendingTranslation_);
+                translationPending_ = false;
+                translationFailed_ = translation_.empty();
+            }
+            RefreshRows();
+            return 0;
         case iconsReady:
         {
             if (wparam >= appIcons_.size())
                 return 0;
             appIcons_[wparam] = static_cast<int>(lparam);
             const auto item = std::ranges::find(matches_, wparam);
-            if (settings_.showIcons && item != matches_.end())
+            if (mode_ == SearchMode::Apps && settings_.showIcons && item != matches_.end())
             {
                 const int row = static_cast<int>(item - matches_.begin());
                 ListView_RedrawItems(results_, row, row);
@@ -771,6 +950,12 @@ private:
             }
             return 0;
         case WM_DESTROY:
+            KillTimer(window_, fileSearchTimer);
+            if (commandWorker_.joinable())
+            {
+                commandWorker_.request_stop();
+                commandWorker_.join();
+            }
             if (iconWorker_.joinable())
             {
                 iconWorker_.request_stop();
@@ -824,6 +1009,17 @@ private:
     std::vector<int> appIcons_;
     Microsoft::WRL::ComPtr<IImageList> shellIcons_;
     std::jthread iconWorker_;
+    SearchMode mode_ = SearchMode::Apps;
+    std::wstring commandQuery_;
+    WPARAM queryGeneration_{};
+    bool filesPending_{};
+    bool translationPending_{};
+    bool translationFailed_{};
+    std::vector<FileResult> files_;
+    std::vector<FileResult> pendingFiles_;
+    std::wstring translation_;
+    std::wstring pendingTranslation_;
+    std::jthread commandWorker_;
 };
 }
 

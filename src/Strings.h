@@ -41,6 +41,16 @@ inline constexpr Text settings{ L"ShiroLauncher Settings", L"ShiroLauncher 设�
 inline constexpr Text appearance{ L"Appearance", L"外观", L"外觀", L"外観", L"모양" };
 inline constexpr Text interaction{ L"Interaction", L"交互", L"互動", L"操作", L"동작" };
 inline constexpr Text languageLabel{ L"Language", L"语言", L"語言", L"言語", L"언어" };
+inline constexpr Text deepSeekKey{ L"DeepSeek API key", L"DeepSeek API 密钥", L"DeepSeek API 金鑰" };
+inline constexpr Text fileHint{ L"Type a file or folder name", L"输入文件或文件夹名称", L"輸入檔案或資料夾名稱" };
+inline constexpr Text findingFiles{ L"Searching your user folder…", L"正在搜索你的用户目录…", L"正在搜尋你的使用者資料夾…" };
+inline constexpr Text noFiles{ L"No matching files or folders found", L"未找到匹配的文件或文件夹", L"找不到符合的檔案或資料夾" };
+inline constexpr Text translateHint{ L"Type text to translate, then press Enter", L"输入要翻译的文字，再按回车", L"輸入要翻譯的文字，再按 Enter" };
+inline constexpr Text translateKeyNeeded{ L"Add a DeepSeek API key in Settings → Appearance", L"请在「设置 → 外观」填写 DeepSeek API 密钥", L"請在「設定 → 外觀」填寫 DeepSeek API 金鑰" };
+inline constexpr Text translating{ L"Translating with DeepSeek…", L"正在使用 DeepSeek 翻译…", L"正在使用 DeepSeek 翻譯…" };
+inline constexpr Text translateFailed{ L"Translation failed. Check your connection or API key.", L"翻译失败，请检查网络或 API 密钥。", L"翻譯失敗，請檢查網路或 API 金鑰。" };
+inline constexpr Text copyTranslation{ L"Press Enter to copy", L"按回车复制译文", L"按 Enter 複製譯文" };
+inline constexpr Text copyFailed{ L"Could not copy the translation.", L"无法复制译文。", L"無法複製譯文。" };
 inline constexpr Text theme{ L"Theme", L"主题", L"佈景主題", L"テーマ", L"테마" };
 inline constexpr Text light{ L"Light", L"浅色", L"淺色", L"ライト", L"밝게" };
 inline constexpr Text dark{ L"Dark", L"深色", L"深色", L"ダーク", L"어둡게" };
