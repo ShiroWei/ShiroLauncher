@@ -21,7 +21,8 @@ ShiroLauncher 是采用 C++20 和 Win32 编写的 Windows x64 应用启动器。
 ## 搜索命令
 
 - 输入 `f .codex` 按名称搜索当前 Windows 用户目录下的文件和文件夹，包含隐藏项，回车打开选中结果。后台搜索最多扫描约 1.2 秒或 10 万个条目，返回最多 40 项，精确匹配优先。目录重解析点会作为候选出现，其内容不会被递归扫描。
-- 在「设置 → 外观」填写 DeepSeek API 密钥并保存。输入 `w happy` 后按回车发送原文到 DeepSeek，翻译完成后再按一次回车复制译文。默认自动中英互译，也可输入 `w happy->ja` 指定语言。支持 `zhs`、`zht`、`en`、`ja`、`ko`、`fr`、`ru`。密钥以 Windows DPAPI 加密保存在本机设置。
+- 输入 `w happy` 后按回车翻译，再按一次回车复制译文。默认使用 [MyMemory 公开 API](https://mymemory.translated.net/doc/spec.php)，无需密钥。也可在「设置 → 外观」填写 DeepSeek API 密钥并保存，启用 DeepSeek。原文只在按回车时发送给当前服务，密钥以 Windows DPAPI 加密保存在本机。
+- 可输入 `w happy->ja` 指定目标语种，支持 `zhs`、`zht`、`en`、`ja`、`ko`、`fr`、`ru`。MyMemory 首版根据字形识别中、日、韩文，其余按英文处理。默认英文译成简体中文，中、日、韩文译成英文。MyMemory 单次输入上限为 500 个 UTF-8 字节，并受服务的匿名配额限制。
 
 ## 主题
 
@@ -51,4 +52,4 @@ msbuild ShiroLauncher.sln /t:Build /p:Configuration=Release /p:Platform=x64
 
 **直接复用记录**　当前实现未引入上述项目的源码、二进制或美术素材。若以后复制或移植 MIT 代码，应记录原仓库、提交、文件、改动范围，随副本或实质性部分保留适用的版权声明和完整许可文本，并核对第三方通知。专有组件只有在取得相应授权后才能复用。
 
-**运行依赖**　启动器使用 Windows SDK 和 Windows 系统组件，包括用于 HTTP 请求的 WinHTTP、用于 JSON 的 Windows.Data.Json 和用于保存在本机的密钥保护的 DPAPI。翻译调用 [DeepSeek 官方 API](https://api-docs.deepseek.com/)，服务使用条件由提供方规定。上游源码的许可证与在线服务的使用权限各自适用。
+**运行依赖**　启动器使用 Windows SDK 和 Windows 系统组件，包括用于 HTTP 请求的 WinHTTP、用于 JSON 的 Windows.Data.Json 和用于本机密钥保护的 DPAPI。翻译使用 [MyMemory 公开 API](https://mymemory.translated.net/doc/spec.php) 或 [DeepSeek 官方 API](https://api-docs.deepseek.com/)，服务使用条件由提供方规定。上游源码的许可证与在线服务的使用权限各自适用。

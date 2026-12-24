@@ -45,22 +45,23 @@ std::wstring_view Trim(std::wstring_view query)
     return first == query.npos ? std::wstring_view{} : query.substr(first, query.find_last_not_of(spaces) - first + 1);
 }
 
-std::pair<std::wstring, std::wstring> TranslationInput(std::wstring_view query)
+std::pair<std::wstring, std::wstring> TranslationInput(std::wstring_view query, bool deepSeek)
 {
     const auto arrow = query.rfind(L"->");
     if (arrow != query.npos)
     {
-        constexpr std::pair<std::wstring_view, std::wstring_view> targets[]{
-            { L"zhs", L"Simplified Chinese" }, { L"zht", L"Traditional Chinese" },
-            { L"en", L"English" }, { L"ja", L"Japanese" }, { L"ko", L"Korean" },
-            { L"fr", L"French" }, { L"ru", L"Russian" }
+        struct Target { std::wstring_view alias, locale, name; };
+        constexpr Target targets[]{
+            { L"zhs", L"zh-CN", L"Simplified Chinese" }, { L"zht", L"zh-TW", L"Traditional Chinese" },
+            { L"en", L"en", L"English" }, { L"ja", L"ja", L"Japanese" }, { L"ko", L"ko", L"Korean" },
+            { L"fr", L"fr", L"French" }, { L"ru", L"ru", L"Russian" }
         };
         const auto code = Trim(query.substr(arrow + 2));
-        for (const auto& [tag, language] : targets)
-            if (code == tag)
-                return { std::wstring(Trim(query.substr(0, arrow))), std::wstring(language) };
+        for (const auto& [alias, locale, name] : targets)
+            if (code == alias)
+                return { std::wstring(Trim(query.substr(0, arrow))), std::wstring(deepSeek ? name : locale) };
     }
-    return { std::wstring(query), L"Simplified Chinese if the source is not Chinese; otherwise English" };
+    return { std::wstring(query), deepSeek ? L"Simplified Chinese if the source is not Chinese; otherwise English" : L"" };
 }
 using Brush = std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)>;
 using ImageList = std::unique_ptr<std::remove_pointer_t<HIMAGELIST>, decltype(&ImageList_Destroy)>;
@@ -273,8 +274,9 @@ private:
         if (mode_ == SearchMode::Files)
             return (filesPending_ ? I18n::findingFiles : commandQuery_.empty() ? I18n::fileHint : I18n::noFiles)[Language()];
         if (mode_ == SearchMode::Translation)
-            return (settings_.deepSeekKey.empty() ? I18n::translateKeyNeeded : translationPending_ ? I18n::translating :
-                translationFailed_ ? I18n::translateFailed : I18n::translateHint)[Language()];
+            return (translationPending_ ? (settings_.deepSeekKey.empty() ? I18n::translatingMyMemory : I18n::translating) :
+                translationFailed_ ? (settings_.deepSeekKey.empty() ? I18n::myMemoryFailed : I18n::translateFailed) :
+                I18n::translateHint)[Language()];
         return (indexComplete_ ? I18n::noApps : I18n::finding)[Language()];
     }
 
@@ -292,9 +294,9 @@ private:
 
     void StartTranslation()
     {
-        if (settings_.deepSeekKey.empty() || commandQuery_.empty() || commandWorker_.joinable())
+        if (commandQuery_.empty() || commandWorker_.joinable())
             return;
-        auto [text, target] = TranslationInput(commandQuery_);
+        auto [text, target] = TranslationInput(commandQuery_, !settings_.deepSeekKey.empty());
         if (text.empty())
             return;
         translationFailed_ = false;
@@ -302,7 +304,11 @@ private:
         RefreshRows();
         commandWorker_ = std::jthread([this, text = std::move(text), target = std::move(target),
             key = settings_.deepSeekKey, generation = queryGeneration_](std::stop_token stop) {
-            try { pendingTranslation_ = TranslateWithDeepSeek(text, target, key, stop); }
+            try
+            {
+                pendingTranslation_ = key.empty() ? TranslateWithMyMemory(text, target, stop) :
+                    TranslateWithDeepSeek(text, target, key, stop);
+            }
             catch (const std::exception&) { pendingTranslation_.clear(); }
             PostMessageW(window_, commandReady, generation, static_cast<LPARAM>(SearchMode::Translation));
         });
