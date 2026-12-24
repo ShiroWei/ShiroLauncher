@@ -1,6 +1,6 @@
 # ShiroLauncher
 
-ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出，就能**搜应用、搜用户目录里的文件、在线翻译、打开常用网页**。
+ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出，就能**搜应用、搜用户目录里的文件、在线翻译、打开常用网页和计算算式**。
 
 ## 搜应用
 
@@ -51,6 +51,9 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 中文应用名可用全拼或首字母搜索。例如用 `weixin`、`wei xin` 或 `wx` 查找「微信」。拼音由 Windows 自带的 ICU 生成，多音字使用系统给出的读音。缺少相应 ICU 功能的系统仍可按应用原名搜索。
 
 ## 搜索命令
+
+- 输入 `=1+2` 即时显示结果，按回车复制。支持 `+ - * / %`（`%` 为取余）、括号、负数和科学计数法，例如 `=1e3+2.5`。
+- 次方可写 `=2^3` 或 `=pow(2,3)`。`^` 从右往左结合，且优先于一元负号。支持 `sqrt`、`abs`、`ln`（自然对数）、`log` / `log10`（以 10 为底）、`min`、`max`，以及使用弧度的 `sin`、`cos`、`tan`。例如 `=sqrt(81)+abs(-2)` 或 `=sin(pi/2)`。计算使用双精度浮点，按最多 15 位有效数字显示。
 
 - 搜索 `todo`、`onenote`、`monkeytype` 或 `keybr`，选中标为「网页应用」的结果后按回车，会在独立的 WebView2 窗口打开。网页结果右键可复制网址。网页数据保存在 `%LOCALAPPDATA%\ShiroLauncher\WebView2`，网站登录由网站自身处理。
 - AI 网页入口包括 ChatGPT、Claude、Gemini、DeepSeek、豆包、通义千问、Kimi 和腾讯元宝。网页窗口顶部提供返回、刷新、当前域名和在系统浏览器打开。首次打开前显示站点字母图标，成功读取站点 favicon 后会缓存到本机供窗口和搜索结果使用。

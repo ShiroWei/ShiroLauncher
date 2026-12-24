@@ -21,6 +21,7 @@
 #include "SearchCommands.h"
 #include "ResultMenu.h"
 #include "WebApps.h"
+#include "Calculator.h"
 
 namespace
 {
@@ -43,7 +44,7 @@ constexpr int resultBottom = 10;
 
 using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)>;
 
-enum class SearchMode { Apps, Files, Translation };
+enum class SearchMode { Apps, Files, Translation, Calculator };
 enum ResultAction : UINT { OpenResult = 1, RunResultAsAdmin, RevealResult, CopyResultPath };
 
 WebIcon MakeTrayIcon()
@@ -223,7 +224,7 @@ private:
             {
             case VK_APPS:
             case VK_F10:
-                if (self.mode_ != SearchMode::Translation && self.ResultCount() &&
+                if (self.HasPathResults() && self.ResultCount() &&
                     (wparam == VK_APPS || (GetKeyState(VK_SHIFT) & 0x8000)))
                 {
                     self.OpenResultMenu(-1);
@@ -259,14 +260,22 @@ private:
         GetWindowTextW(edit_, query, static_cast<int>(std::size(query)));
         const std::wstring_view raw(query);
         auto mode = SearchMode::Apps;
-        if (raw.size() >= 2 && std::wstring_view(L" \t\u3000").find(raw[1]) != std::wstring_view::npos)
+        std::size_t prefix = 0;
+        if (raw.starts_with(L'=') || raw.starts_with(L'\uFF1D'))
+        {
+            mode = SearchMode::Calculator;
+            prefix = 1;
+        }
+        else if (raw.size() >= 2 && std::wstring_view(L" \t\u3000").find(raw[1]) != std::wstring_view::npos)
         {
             if (raw[0] == L'f' || raw[0] == L'F')
                 mode = SearchMode::Files;
             else if (raw[0] == L'w' || raw[0] == L'W')
                 mode = SearchMode::Translation;
+            if (mode != SearchMode::Apps)
+                prefix = 2;
         }
-        const auto content = Trim(mode == SearchMode::Apps ? raw : raw.substr(2));
+        const auto content = Trim(raw.substr(prefix));
         if (mode != mode_ || content != commandQuery_)
         {
             ++queryGeneration_;
@@ -279,6 +288,7 @@ private:
             translation_.clear();
             translationFailed_ = false;
             translationPending_ = false;
+            calculation_ = mode_ == SearchMode::Calculator && !content.empty() ? Calculate(content) : Calculation{};
             filesPending_ = mode_ == SearchMode::Files && !content.empty();
             if (filesPending_)
                 SetTimer(window_, fileSearchTimer, 220, nullptr);
@@ -324,6 +334,8 @@ private:
             return files_.size();
         if (mode_ == SearchMode::Translation)
             return translation_.empty() ? 0 : 1;
+        if (mode_ == SearchMode::Calculator)
+            return calculation_.value.empty() ? 0 : 1;
         return matches_.size();
     }
 
@@ -333,11 +345,16 @@ private:
             return files_[index].name;
         if (mode_ == SearchMode::Translation)
             return translation_;
+        if (mode_ == SearchMode::Calculator)
+            return calculation_.value;
         return apps_[matches_[index]].name;
     }
 
     const wchar_t* StatusText() const
     {
+        if (mode_ == SearchMode::Calculator)
+            return (commandQuery_.empty() ? I18n::calculatorHint : calculation_.error == CalculationError::Undefined ?
+                I18n::calculatorUndefined : I18n::calculatorSyntax)[Language()];
         if (mode_ == SearchMode::Files)
             return (filesPending_ ? I18n::findingFiles : commandQuery_.empty() ? I18n::fileHint : I18n::noFiles)[Language()];
         if (mode_ == SearchMode::Translation)
@@ -430,16 +447,17 @@ private:
 
     void LaunchSelection()
     {
-        if (mode_ == SearchMode::Translation)
+        if (!HasPathResults())
         {
-            if (translation_.empty())
+            if (!ResultCount())
                 return;
-            if (CopyText(translation_))
+            if (CopyText(ResultTitle(0)))
                 Hide();
             else
             {
                 modal_ = true;
-                MessageBoxW(window_, I18n::copyFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                MessageBoxW(window_, (mode_ == SearchMode::Calculator ? I18n::copyNumberFailed : I18n::copyFailed)[Language()],
+                    L"ShiroLauncher", MB_OK | MB_ICONERROR);
                 modal_ = false;
             }
             return;
@@ -453,6 +471,8 @@ private:
         else
             ExecutePath(mode_ == SearchMode::Files ? files_[selection].path : apps_[matches_[selection]].shortcut, false);
     }
+
+    bool HasPathResults() const { return mode_ == SearchMode::Apps || mode_ == SearchMode::Files; }
 
     static void AddWebApps(std::vector<WindowsApp>& apps)
     {
@@ -497,7 +517,7 @@ private:
 
     void OpenResultMenu(LPARAM position)
     {
-        if (modal_ || mode_ == SearchMode::Translation || !ResultCount())
+        if (modal_ || !HasPathResults() || !ResultCount())
             return;
         POINT anchor{ GET_X_LPARAM(position), GET_Y_LPARAM(position) };
         int row;
@@ -937,7 +957,8 @@ private:
             SelectObject(dc, captionFont_.get());
         SetTextColor(dc, palette_.subtitle);
         const auto detail = web ? I18n::website[Language()] : mode_ == SearchMode::Files ? files_[index].path.c_str() :
-            (mode_ == SearchMode::Translation ? I18n::copyTranslation : I18n::application)[Language()];
+            (mode_ == SearchMode::Calculator ? I18n::copyNumber :
+                mode_ == SearchMode::Translation ? I18n::copyTranslation : I18n::application)[Language()];
         DrawTextW(dc, detail, -1, &subtitle, mode_ == SearchMode::Files ?
             DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_PATH_ELLIPSIS : textFlags);
         if (selected && GetFocus() == results_)
@@ -1396,6 +1417,7 @@ private:
     std::wstring cachedTranslation_;
     ULONGLONG translationDue_{};
     std::wstring pendingTranslation_;
+    Calculation calculation_;
     std::jthread commandWorker_;
 };
 }

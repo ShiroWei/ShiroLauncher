@@ -41,12 +41,14 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Calculator.cpp" />
     <ClCompile Include="ResultMenu.cpp" />
     <ClCompile Include="SearchCommands.cpp" />
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="WindowsApps.cpp" />
     <ClCompile Include="WebApps.cpp" />
     <ClInclude Include="Settings.h" />
+    <ClInclude Include="Calculator.h" />
     <ClInclude Include="ResultMenu.h" />
     <ClInclude Include="SearchCommands.h" />
     <ClInclude Include="Strings.h" />
