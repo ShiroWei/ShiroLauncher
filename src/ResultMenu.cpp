@@ -138,7 +138,7 @@ LRESULT CALLBACK MenuProc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
 }
 
 UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> items, const Palette& palette,
-    ResultMenuHotkey hotkey)
+    ResultMenuOptions options)
 {
     if (items.empty())
         return 0;
@@ -220,7 +220,10 @@ UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> it
         }
         y += menu.Dip(34);
     }
-    ShowWindow(menu.window, SW_SHOWNORMAL);
+    if (options.topmost)
+        SetWindowPos(menu.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    else
+        ShowWindow(menu.window, SW_SHOWNORMAL);
     SetFocus(GetDlgItem(menu.window, items.front().id));
     MSG message{};
     while (menu.window)
@@ -234,10 +237,10 @@ UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> it
                 PostQuitMessage(static_cast<int>(message.wParam));
             break;
         }
-        if (menu.window && hotkey.action && message.message == WM_HOTKEY &&
-            message.hwnd == owner && message.wParam == hotkey.id)
+        if (menu.window && options.hotkeyAction && message.message == WM_HOTKEY &&
+            message.hwnd == owner && message.wParam == options.hotkeyId)
         {
-            menu.Close(hotkey.action);
+            menu.Close(options.hotkeyAction);
             break;
         }
         if (menu.window && message.message == WM_KEYDOWN &&

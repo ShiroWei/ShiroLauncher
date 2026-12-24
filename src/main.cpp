@@ -1084,7 +1084,7 @@ private:
         };
         modal_ = true;
         const auto action = ShowResultMenu(window_, anchor, items, palette_,
-            { static_cast<WPARAM>(hotkeyId_), Search });
+            { .hotkeyId = static_cast<WPARAM>(hotkeyId_), .hotkeyAction = Search, .topmost = true });
         modal_ = false;
         if (!window_)
             return;
