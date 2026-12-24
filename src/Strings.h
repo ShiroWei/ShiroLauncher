@@ -52,6 +52,11 @@ inline constexpr Text translating{ L"Translating with DeepSeek…", L"正在使�
 inline constexpr Text translateFailed{ L"Translation failed. Check your connection or API key.", L"翻译失败，请检查网络或 API 密钥。", L"翻譯失敗，請檢查網路或 API 金鑰。" };
 inline constexpr Text copyTranslation{ L"Press Enter to copy", L"按回车复制译文", L"按 Enter 複製譯文" };
 inline constexpr Text copyFailed{ L"Could not copy the translation.", L"无法复制译文。", L"無法複製譯文。" };
+inline constexpr Text calculatorHint{ L"Enter an expression, for example 1+2 or pow(2,3)", L"输入算式，例如 1+2 或 pow(2,3)", L"輸入算式，例如 1+2 或 pow(2,3)" };
+inline constexpr Text calculatorSyntax{ L"Check the expression, for example 2^3 or sqrt(16)", L"请检查算式，例如 2^3 或 sqrt(16)", L"請檢查算式，例如 2^3 或 sqrt(16)" };
+inline constexpr Text calculatorUndefined{ L"The result is undefined or out of range.", L"结果无定义或超出范围。", L"結果無定義或超出範圍。" };
+inline constexpr Text copyNumber{ L"Press Enter to copy the result", L"按回车复制结果", L"按 Enter 複製結果", L"Enter で結果をコピー", L"Enter를 눌러 결과 복사" };
+inline constexpr Text copyNumberFailed{ L"Could not copy the result.", L"无法复制计算结果。", L"無法複製計算結果。" };
 inline constexpr Text theme{ L"Theme", L"主题", L"佈景主題", L"テーマ", L"테마" };
 inline constexpr Text light{ L"Light", L"浅色", L"淺色", L"ライト", L"밝게" };
 inline constexpr Text dark{ L"Dark", L"深色", L"深色", L"ダーク", L"어둡게" };
