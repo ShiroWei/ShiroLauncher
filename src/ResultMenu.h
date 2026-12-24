@@ -12,4 +12,11 @@ struct ResultMenuItem
     bool startsGroup = false;
 };
 
-UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> items, const Palette& palette);
+struct ResultMenuHotkey
+{
+    WPARAM id{};
+    UINT action{};
+};
+
+UINT ShowResultMenu(HWND owner, POINT anchor, std::span<const ResultMenuItem> items, const Palette& palette,
+    ResultMenuHotkey hotkey = {});

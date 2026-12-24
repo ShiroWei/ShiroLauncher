@@ -1083,7 +1083,8 @@ private:
             { Quit, I18n::trayQuit[language], L'\uE8BB', true }
         };
         modal_ = true;
-        const auto action = ShowResultMenu(window_, anchor, items, palette_);
+        const auto action = ShowResultMenu(window_, anchor, items, palette_,
+            { static_cast<WPARAM>(hotkeyId_), Search });
         modal_ = false;
         if (!window_)
             return;
