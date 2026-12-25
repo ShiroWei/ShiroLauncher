@@ -547,7 +547,6 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
         { IDC_RESET_HOTKEY, &I18n::resetHotkey },
         { IDC_PLUGIN_KEYWORD_LABEL, &I18n::pluginKeyword },
         { IDC_TRANSLATION_PROVIDER_LABEL, &I18n::translationProvider },
-        { IDC_SETTINGS_SEARCH_EMPTY, &I18n::noSettingsFound },
         { IDC_PLUGINS_HEADING, &I18n::plugins }, { IDC_NO_PLUGINS, &I18n::noPlugins },
         { IDC_HIDE_ON_BLUR, &I18n::hideOnBlur }, { IDC_CLEAR_ON_HIDE, &I18n::clearOnHide },
         { IDC_SHOW_ICONS, &I18n::showIcons }, { IDC_START_WITH_WINDOWS, &I18n::startup },
@@ -689,8 +688,7 @@ constexpr DocumentControl documentControls[]{
     { IDC_TRANSLATION_PROVIDER_LABEL, 20, providerTop, 292, 11 },
     { IDC_TRANSLATION_PROVIDER, 20, providerTop + 13, 118, 48 },
     { IDC_PLUGIN_CREDENTIAL_LABEL, 152, providerTop, 146, 11 },
-    { IDC_PLUGIN_CREDENTIAL_KEY, 156, providerTop + 14, 138, 12 },
-    { IDC_SETTINGS_SEARCH_EMPTY, 20, 16, 310, 15 }
+    { IDC_PLUGIN_CREDENTIAL_KEY, 156, providerTop + 14, 138, 12 }
 };
 
 struct SearchableSetting
@@ -759,7 +757,7 @@ void ScrollDocument(HWND dialog, DialogState& state, int value)
     for (const auto& layout : documentControls)
     {
         int y = layout.y;
-        if (!state.search.empty() && layout.id != IDC_SETTINGS_SEARCH_EMPTY)
+        if (!state.search.empty())
         {
             const auto group = SearchGroup(y);
             const auto offset = group ? state.searchOffsets.find(group->first) : state.searchOffsets.end();
@@ -906,8 +904,7 @@ void UpdateSettingsFilter(HWND dialog, DialogState& state)
     if (state.search.empty())
     {
         for (const auto& control : documentControls)
-            ShowWindow(SettingControl(dialog, control.id),
-                control.id == IDC_SETTINGS_SEARCH_EMPTY ? SW_HIDE : SW_SHOWNA);
+            ShowWindow(SettingControl(dialog, control.id), SW_SHOWNA);
         ShowSettingsPage(dialog, state);
         return;
     }
@@ -945,7 +942,6 @@ void UpdateSettingsFilter(HWND dialog, DialogState& state)
         bool visible = group && state.searchOffsets.contains(group->first);
         switch (control.id)
         {
-        case IDC_SETTINGS_SEARCH_EMPTY: visible = state.searchOffsets.empty(); break;
         case IDC_PLUGIN_LIST: visible = visible && !state.plugins.empty(); break;
         case IDC_NO_PLUGINS: visible = visible && state.plugins.empty(); break;
         case IDC_PLUGIN_CREDENTIAL_KEY: visible = visible && state.CredentialVisible(); break;
@@ -1181,6 +1177,15 @@ void PaintDocument(HWND viewport, HWND dialog, const DialogState& state, HDC dc)
     SetBkMode(dc, TRANSPARENT);
     if (const auto font = SendMessageW(dialog, WM_GETFONT, 0, 0))
         SelectObject(dc, reinterpret_cast<HFONT>(font));
+    if (!state.search.empty() && state.searchOffsets.empty())
+    {
+        RECT message{ 20, 16, 330, 36 };
+        MapDialogRect(dialog, &message);
+        SetTextColor(dc, state.palette.subtitle);
+        DrawTextW(dc, I18n::noSettingsFound[state.language], -1, &message, DT_SINGLELINE | DT_NOPREFIX);
+        RestoreDC(dc, saved);
+        return;
+    }
     const auto scale = [&](RECT rect) {
         MapDialogRect(dialog, &rect);
         OffsetRect(&rect, 0, -state.scroll);
@@ -1199,11 +1204,11 @@ void PaintDocument(HWND viewport, HWND dialog, const DialogState& state, HDC dc)
         SetTextColor(dc, state.palette.subtitle);
         DrawTextW(dc, text[state.language], -1, &rect, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     };
-    write(I18n::themeDetail, appearanceStart + 10);
-    write(I18n::backdropDetail, appearanceStart + appearanceStride + 10);
-    write(I18n::themesDetail, appearanceStart + 2 * appearanceStride + 10);
-    write(I18n::languageDetail, appearanceStart + 3 * appearanceStride + 10);
-    write(I18n::hotkeyDetail, hotkeyStart + 10);
+    write(I18n::themeDetail, appearanceStart + 12);
+    write(I18n::backdropDetail, appearanceStart + appearanceStride + 12);
+    write(I18n::themesDetail, appearanceStart + 2 * appearanceStride + 12);
+    write(I18n::languageDetail, appearanceStart + 3 * appearanceStride + 12);
+    write(I18n::hotkeyDetail, hotkeyStart + 12);
     const auto detail = state.searchOffsets.find(pluginDetailTop);
     if (state.keywordRow >= 0 && (state.search.empty() || detail != state.searchOffsets.end()))
     {
