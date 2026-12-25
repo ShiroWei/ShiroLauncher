@@ -655,23 +655,41 @@ void ShowPluginCredential(HWND dialog, DialogState& state)
 
 struct DocumentControl { int id, x, y, width, height; };
 
+constexpr int appearanceStart = 32;
+constexpr int appearanceStride = 44;
+constexpr int interactionTop = 221;
+constexpr int hotkeyStart = interactionTop + 29;
+constexpr int behaviorStart = hotkeyStart + 44;
+constexpr int behaviorStride = 29;
+constexpr int pluginsTop = behaviorStart + 4 * behaviorStride + 13;
+constexpr int pluginDetailTop = pluginsTop + 142;
+constexpr int keywordTop = pluginDetailTop + 33;
+constexpr int providerTop = pluginDetailTop + 69;
+
 constexpr DocumentControl documentControls[]{
-    { IDC_APPEARANCE_HEADING, 20, 13, 313, 24 },
-    { IDC_THEME_LABEL, 20, 52, 292, 13 }, { IDC_THEME, 20, 77, 146, 101 },
-    { IDC_BACKDROP_LABEL, 20, 112, 292, 13 }, { IDC_BACKDROP, 20, 137, 146, 101 },
-    { IDC_THEME_FOLDER_LABEL, 20, 172, 292, 13 }, { IDC_THEMES_FOLDER, 20, 197, 146, 20 },
-    { IDC_LANGUAGE_LABEL, 20, 232, 292, 13 }, { IDC_LANGUAGE, 20, 257, 146, 116 },
-    { IDC_INTERACTION_HEADING, 20, 301, 313, 24 },
-    { IDC_HOTKEY_LABEL, 20, 340, 292, 13 }, { IDC_HOTKEY, 20, 365, 146, 20 },
-    { IDC_RESET_HOTKEY, 173, 365, 86, 20 },
-    { IDC_HIDE_ON_BLUR, 20, 397, 304, 35 }, { IDC_CLEAR_ON_HIDE, 20, 432, 304, 35 },
-    { IDC_SHOW_ICONS, 20, 467, 304, 35 }, { IDC_START_WITH_WINDOWS, 20, 502, 304, 35 },
-    { IDC_PLUGINS_HEADING, 20, 560, 313, 24 },
-    { IDC_PLUGIN_LIST, 20, 594, 304, 150 }, { IDC_NO_PLUGINS, 20, 595, 304, 20 },
-    { IDC_PLUGIN_DETAIL, 20, 762, 313, 23 },
-    { IDC_PLUGIN_KEYWORD_LABEL, 20, 799, 302, 12 }, { IDC_PLUGIN_KEYWORD, 25, 818, 136, 12 },
-    { IDC_TRANSLATION_PROVIDER_LABEL, 20, 842, 302, 12 }, { IDC_TRANSLATION_PROVIDER, 20, 857, 146, 58 },
-    { IDC_PLUGIN_CREDENTIAL_LABEL, 178, 842, 146, 12 }, { IDC_PLUGIN_CREDENTIAL_KEY, 183, 860, 136, 12 },
+    { IDC_APPEARANCE_HEADING, 20, 7, 313, 20 },
+    { IDC_THEME_LABEL, 20, appearanceStart, 292, 11 }, { IDC_THEME, 20, appearanceStart + 22, 118, 86 },
+    { IDC_BACKDROP_LABEL, 20, appearanceStart + appearanceStride, 292, 11 },
+    { IDC_BACKDROP, 20, appearanceStart + appearanceStride + 22, 118, 86 },
+    { IDC_THEME_FOLDER_LABEL, 20, appearanceStart + 2 * appearanceStride, 292, 11 },
+    { IDC_THEMES_FOLDER, 20, appearanceStart + 2 * appearanceStride + 22, 84, 15 },
+    { IDC_LANGUAGE_LABEL, 20, appearanceStart + 3 * appearanceStride, 292, 11 },
+    { IDC_LANGUAGE, 20, appearanceStart + 3 * appearanceStride + 22, 118, 94 },
+    { IDC_INTERACTION_HEADING, 20, interactionTop + 7, 313, 20 },
+    { IDC_HOTKEY_LABEL, 20, hotkeyStart, 292, 11 }, { IDC_HOTKEY, 20, hotkeyStart + 22, 118, 15 },
+    { IDC_RESET_HOTKEY, 144, hotkeyStart + 22, 72, 15 },
+    { IDC_HIDE_ON_BLUR, 20, behaviorStart, 304, behaviorStride },
+    { IDC_CLEAR_ON_HIDE, 20, behaviorStart + behaviorStride, 304, behaviorStride },
+    { IDC_SHOW_ICONS, 20, behaviorStart + 2 * behaviorStride, 304, behaviorStride },
+    { IDC_START_WITH_WINDOWS, 20, behaviorStart + 3 * behaviorStride, 304, behaviorStride },
+    { IDC_PLUGINS_HEADING, 20, pluginsTop + 7, 313, 20 },
+    { IDC_PLUGIN_LIST, 20, pluginsTop + 28, 304, 110 }, { IDC_NO_PLUGINS, 20, pluginsTop + 28, 304, 17 },
+    { IDC_PLUGIN_DETAIL, 20, pluginDetailTop + 7, 313, 20 },
+    { IDC_PLUGIN_KEYWORD_LABEL, 20, keywordTop, 302, 11 }, { IDC_PLUGIN_KEYWORD, 24, keywordTop + 14, 110, 12 },
+    { IDC_TRANSLATION_PROVIDER_LABEL, 20, providerTop, 292, 11 },
+    { IDC_TRANSLATION_PROVIDER, 20, providerTop + 13, 118, 48 },
+    { IDC_PLUGIN_CREDENTIAL_LABEL, 152, providerTop, 146, 11 },
+    { IDC_PLUGIN_CREDENTIAL_KEY, 156, providerTop + 14, 138, 12 },
     { IDC_SETTINGS_SEARCH_EMPTY, 20, 16, 310, 15 }
 };
 
@@ -684,17 +702,17 @@ struct SearchableSetting
 };
 
 constexpr SearchableSetting searchableSettings[]{
-    { 52, 112, I18n::theme, I18n::themeDetail, L"appearance theme dark light 深色 浅色" },
-    { 112, 172, I18n::material, I18n::backdropDetail, L"appearance backdrop material mica acrylic 透明 毛玻璃" },
-    { 172, 232, I18n::customThemes, I18n::themesDetail, L"appearance themes folder 主题" },
-    { 232, 282, I18n::languageLabel, I18n::languageDetail, L"appearance language i18n 语言" },
-    { 340, 390, I18n::hotkey, I18n::hotkeyDetail, L"interaction hotkey shortcut 热键 快捷键" },
-    { 397, 432, I18n::hideOnBlur, I18n::blurDetail, L"interaction hideOnBlur" },
-    { 432, 467, I18n::clearOnHide, I18n::clearDetail, L"interaction clearOnHide" },
-    { 467, 502, I18n::showIcons, I18n::iconsDetail, L"interaction showIcons icons 图标" },
-    { 502, 537, I18n::startup, I18n::startupDetail, L"interaction startup autostart 自启" },
-    { 560, 750, I18n::plugins, I18n::pluginIntro, L"plugins extensions 插件" },
-    { 762, 890, I18n::pluginKeyword, I18n::translationProvider, L"keyword provider mymemory deepseek 唤醒词 翻译" }
+    { appearanceStart, appearanceStart + appearanceStride, I18n::theme, I18n::themeDetail, L"appearance theme dark light 深色 浅色" },
+    { appearanceStart + appearanceStride, appearanceStart + 2 * appearanceStride, I18n::material, I18n::backdropDetail, L"appearance backdrop material mica acrylic 透明 毛玻璃" },
+    { appearanceStart + 2 * appearanceStride, appearanceStart + 3 * appearanceStride, I18n::customThemes, I18n::themesDetail, L"appearance themes folder 主题" },
+    { appearanceStart + 3 * appearanceStride, interactionTop, I18n::languageLabel, I18n::languageDetail, L"appearance language i18n 语言" },
+    { hotkeyStart, behaviorStart, I18n::hotkey, I18n::hotkeyDetail, L"interaction hotkey shortcut 热键 快捷键" },
+    { behaviorStart, behaviorStart + behaviorStride, I18n::hideOnBlur, I18n::blurDetail, L"interaction hideOnBlur" },
+    { behaviorStart + behaviorStride, behaviorStart + 2 * behaviorStride, I18n::clearOnHide, I18n::clearDetail, L"interaction clearOnHide" },
+    { behaviorStart + 2 * behaviorStride, behaviorStart + 3 * behaviorStride, I18n::showIcons, I18n::iconsDetail, L"interaction showIcons icons 图标" },
+    { behaviorStart + 3 * behaviorStride, pluginsTop, I18n::startup, I18n::startupDetail, L"interaction startup autostart 自启" },
+    { pluginsTop, pluginDetailTop, I18n::plugins, I18n::pluginIntro, L"plugins extensions 插件" },
+    { pluginDetailTop, providerTop + 33, I18n::pluginKeyword, I18n::translationProvider, L"keyword provider mymemory deepseek 唤醒词 翻译" }
 };
 
 bool IncludesSetting(std::wstring_view text, std::wstring_view query)
@@ -715,7 +733,7 @@ const SearchableSetting* SearchGroup(int y)
 
 int SectionTop(HWND dialog, int section)
 {
-    constexpr int positions[]{ 0, 288, 547, 750 };
+    constexpr int positions[]{ 0, interactionTop, pluginsTop, pluginDetailTop };
     RECT coordinates{ 0, 0, 0, positions[std::clamp(section, 0, 3)] };
     MapDialogRect(dialog, &coordinates);
     return coordinates.bottom;
@@ -835,7 +853,7 @@ LRESULT CALLBACK SettingsDocumentProc(HWND hwnd, UINT message, WPARAM wp, LPARAM
 
 void InitializeSettingsDocument(HWND dialog, DialogState& state)
 {
-    RECT bounds{ 120, 38, 481, 254 };
+    RECT bounds{ 120, 31, 481, 254 };
     MapDialogRect(dialog, &bounds);
     const auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW content{};
@@ -905,15 +923,15 @@ void UpdateSettingsFilter(HWND dialog, DialogState& state)
     for (const auto& row : searchableSettings)
     {
         if (IncludesSetting(row.title[lang], state.search) || IncludesSetting(row.description[lang], state.search) ||
-            IncludesSetting(row.key, state.search) || (row.first == 762 && plugin != state.plugins.end()))
+            IncludesSetting(row.key, state.search) || (row.first == pluginDetailTop && plugin != state.plugins.end()))
         {
-            if (row.first == 762 && SendSetting(dialog, IDC_PLUGIN_LIST, LB_GETCURSEL, 0, 0) == LB_ERR && !state.plugins.empty())
+            if (row.first == pluginDetailTop && SendSetting(dialog, IDC_PLUGIN_LIST, LB_GETCURSEL, 0, 0) == LB_ERR && !state.plugins.empty())
             {
                 const auto translation = std::ranges::find(state.plugins, std::wstring(L"translation"), &PluginInfo::id);
                 SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL,
                     translation == state.plugins.end() ? 0 : translation - state.plugins.begin(), 0);
             }
-            if (row.first != 762 || !state.plugins.empty())
+            if (row.first != pluginDetailTop || !state.plugins.empty())
             {
                 state.searchOffsets.emplace(row.first, nextRow - row.first);
                 nextRow += row.last - row.first;
@@ -965,10 +983,10 @@ void ApplyDialogTheme(HWND dialog, DialogState& state)
         material == Settings::Backdrop::Acrylic ? DWMSBT_TRANSIENTWINDOW : DWMSBT_NONE;
     const auto tint = RGB(255, 255, 255);
     state.sidebar = highContrast ? state.palette.background :
-        Blend(state.palette.background, RGB(0, 0, 0), state.palette.dark ? 16 : 4);
+        Blend(state.palette.background, RGB(0, 0, 0), state.palette.dark ? 9 : 3);
     state.card = state.palette.background;
     state.control = highContrast ? state.palette.input :
-        Blend(state.card, tint, state.palette.dark ? 8 : 65);
+        Blend(state.card, tint, state.palette.dark ? 5 : 50);
     const BOOL useDark = state.palette.dark;
     DwmSetWindowAttribute(dialog, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, sizeof(useDark));
     const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
@@ -1002,7 +1020,7 @@ void DrawField(HDC dc, HWND control, const RECT& rect, const DialogState& state)
 {
     FillSurface(dc, rect, state.card);
     DrawSurface(dc, rect, state.control, GetFocus() == control ? state.palette.selectionIndicator : state.palette.line,
-        MulDiv(8, GetDpiForWindow(control), 96));
+        MulDiv(4, GetDpiForWindow(control), 96));
 }
 
 LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPARAM lparam,
@@ -1127,11 +1145,11 @@ void PaintSettings(HWND dialog, const DialogState& state)
         SelectObject(dc, reinterpret_cast<HFONT>(font));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, state.palette.text);
-    RECT search{ 11, 9, 481, 34 };
+    RECT search{ 11, 8, 481, 26 };
     MapDialogRect(dialog, &search);
     const UINT dpi = GetDpiForWindow(dialog);
     DrawSurface(dc, search, state.control, GetFocus() == SettingControl(dialog, IDC_SETTINGS_SEARCH) ?
-        state.palette.selectionIndicator : state.palette.divider, MulDiv(7, dpi, 96));
+        state.palette.selectionIndicator : state.palette.divider, MulDiv(4, dpi, 96));
     {
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -1142,7 +1160,7 @@ void PaintSettings(HWND dialog, const DialogState& state)
         graphics.DrawEllipse(&pen, x, y, 7.f * scale, 7.f * scale);
         graphics.DrawLine(&pen, x + 6.f * scale, y + 6.f * scale, x + 10.f * scale, y + 10.f * scale);
     }
-    RECT line{ 114, 39, 114, 254 };
+    RECT line{ 114, 31, 114, 254 };
     MapDialogRect(dialog, &line);
     ++line.right;
     FillSurface(dc, line, state.palette.divider);
@@ -1181,20 +1199,20 @@ void PaintDocument(HWND viewport, HWND dialog, const DialogState& state, HDC dc)
         SetTextColor(dc, state.palette.subtitle);
         DrawTextW(dc, text[state.language], -1, &rect, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     };
-    write(I18n::themeDetail, 64);
-    write(I18n::backdropDetail, 124);
-    write(I18n::themesDetail, 184);
-    write(I18n::languageDetail, 244);
-    write(I18n::hotkeyDetail, 352);
-    const auto detail = state.searchOffsets.find(762);
+    write(I18n::themeDetail, appearanceStart + 10);
+    write(I18n::backdropDetail, appearanceStart + appearanceStride + 10);
+    write(I18n::themesDetail, appearanceStart + 2 * appearanceStride + 10);
+    write(I18n::languageDetail, appearanceStart + 3 * appearanceStride + 10);
+    write(I18n::hotkeyDetail, hotkeyStart + 10);
+    const auto detail = state.searchOffsets.find(pluginDetailTop);
     if (state.keywordRow >= 0 && (state.search.empty() || detail != state.searchOffsets.end()))
     {
         const int y = state.search.empty() ? 0 : detail->second;
-        const int radius = MulDiv(8, GetDpiForWindow(dialog), 96);
-        DrawSurface(dc, scale({ 20, 814 + y, 166, 835 + y }), state.control,
+        const int radius = MulDiv(4, GetDpiForWindow(dialog), 96);
+        DrawSurface(dc, scale({ 20, keywordTop + 11 + y, 138, keywordTop + 28 + y }), state.control,
             GetFocus() == SettingControl(dialog, IDC_PLUGIN_KEYWORD) ? state.palette.selectionIndicator : state.palette.line, radius);
         if (state.CredentialVisible())
-            DrawSurface(dc, scale({ 178, 856 + y, 324, 877 + y }), state.control,
+            DrawSurface(dc, scale({ 152, providerTop + 11 + y, 298, providerTop + 28 + y }), state.control,
                 GetFocus() == SettingControl(dialog, IDC_PLUGIN_CREDENTIAL_KEY) ? state.palette.selectionIndicator : state.palette.line, radius);
     }
     RestoreDC(dc, saved);
@@ -1219,18 +1237,16 @@ void DrawNavigationItem(const DRAWITEMSTRUCT& item, const DialogState& state)
         OffsetRect(&indicator, 0, static_cast<int>((position - item.itemID) * (item.rcItem.bottom - item.rcItem.top)));
         const int clip = SaveDC(dc);
         IntersectClipRect(dc, item.rcItem.left, item.rcItem.top, item.rcItem.right, item.rcItem.bottom);
-        DrawSurface(dc, indicator, palette.selection, palette.selection, dip(10));
-        const int center = (indicator.top + indicator.bottom) / 2;
-        const RECT marker{ indicator.left + dip(5), center - dip(7), indicator.left + dip(8), center + dip(7) };
-        DrawSurface(dc, marker, palette.selectionIndicator, palette.selectionIndicator, dip(3));
+        const auto fill = Drawing::Mix(state.sidebar, palette.text, 7);
+        DrawSurface(dc, indicator, fill, focused && active ? palette.selectionIndicator : fill, dip(4));
         RestoreDC(dc, clip);
         if (focused && !active)
-            DrawSurface(dc, row, state.sidebar, palette.line, dip(10));
+            DrawSurface(dc, row, state.sidebar, palette.line, dip(4));
     }
     if (item.itemID < 3 + state.plugins.size())
     {
         RECT text = row;
-        text.left += dip(item.itemID < 3 ? 15 : 28);
+        text.left += dip(item.itemID < 3 ? 10 : 23);
         text.right -= dip(5);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, active ? palette.selectedText : palette.text);
@@ -1282,14 +1298,14 @@ LRESULT CALLBACK PluginListProc(HWND list, UINT message, WPARAM wparam, LPARAM l
 RECT DrawToggle(HDC dc, LONG right, int center, UINT dpi, const Palette& palette, bool enabled)
 {
     const auto dip = [dpi](int n) { return MulDiv(n, dpi, 96); };
-    const RECT track{ right - dip(38), center - dip(9), right, center + dip(9) };
+    const RECT track{ right - dip(30), center - dip(7), right, center + dip(7) };
     const auto fill = enabled ? palette.selectionIndicator : palette.results;
-    DrawSurface(dc, track, fill, enabled ? fill : palette.line, dip(18));
-    const int x = enabled ? track.right - dip(9) : track.left + dip(9);
-    const RECT thumb{ x - dip(5), center - dip(5), x + dip(5), center + dip(5) };
+    DrawSurface(dc, track, fill, enabled ? fill : palette.line, dip(14));
+    const int x = enabled ? track.right - dip(7) : track.left + dip(7);
+    const RECT thumb{ x - dip(4), center - dip(4), x + dip(4), center + dip(4) };
     const auto luminance = 299 * GetRValue(fill) + 587 * GetGValue(fill) + 114 * GetBValue(fill);
     const auto ink = enabled ? (luminance > 145000 ? RGB(20, 20, 20) : RGB(255, 255, 255)) : palette.buttonText;
-    DrawSurface(dc, thumb, ink, ink, dip(10));
+    DrawSurface(dc, thumb, ink, ink, dip(8));
     return track;
 }
 
@@ -1311,7 +1327,7 @@ void DrawPluginRow(const DRAWITEMSTRUCT& item, const DialogState& state)
     InflateRect(&card, -dip(2), -dip(2));
     const auto fill = selected ? palette.selection : state.surfaceColor;
     if (selected || focused)
-        DrawSurface(item.hDC, card, fill, focused ? palette.line : fill, dip(10));
+        DrawSurface(item.hDC, card, fill, focused ? palette.line : fill, dip(4));
     else
     {
         RECT divider{ card.left + dip(12), card.bottom, card.right - dip(12), card.bottom + 1 };
@@ -1353,7 +1369,7 @@ void DrawSettingsItem(const DRAWITEMSTRUCT& item, const DialogState& state)
         GetWindowTextW(item.hwndItem, text, static_cast<int>(std::size(text)));
 
     RECT rect = item.rcItem;
-    const int radius = MulDiv(8, GetDpiForWindow(item.hwndItem), 96);
+    const int radius = MulDiv(4, GetDpiForWindow(item.hwndItem), 96);
     const auto fill = selected ? palette.selection : state.control;
     if (combo)
         FillSurface(dc, rect, fill);
@@ -1394,7 +1410,7 @@ LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const DialogState& state)
         const auto fill = item.uItemState & (CDIS_HOT | CDIS_SELECTED) ? palette.selection : palette.selectionIndicator;
         const auto luminance = 299 * GetRValue(fill) + 587 * GetGValue(fill) + 114 * GetBValue(fill);
         FillSurface(dc, item.rc, state.surfaceColor);
-        DrawSurface(dc, item.rc, fill, focused ? palette.text : fill, dip(8));
+        DrawSurface(dc, item.rc, fill, focused ? palette.text : fill, dip(4));
         SetTextColor(dc, luminance > 145000 ? RGB(0, 0, 0) : RGB(255, 255, 255));
     }
     else
@@ -1407,7 +1423,7 @@ LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const DialogState& state)
             RECT focus = label;
             focus.top += dip(3);
             focus.bottom -= dip(3);
-            DrawSurface(dc, focus, palette.selection, palette.selectionIndicator, dip(10));
+            DrawSurface(dc, focus, palette.selection, palette.selectionIndicator, dip(4));
         }
         const int center = (label.top + label.bottom) / 2;
         const auto track = DrawToggle(dc, label.right - dip(1), center, dpi, palette, checked && enabled);
@@ -1423,13 +1439,13 @@ LRESULT DrawSettingsButton(const NMCUSTOMDRAW& item, const DialogState& state)
         }
         RECT description = label;
         description.top = center;
-        description.bottom = center + dip(21);
+        description.bottom = std::min<LONG>(item.rc.bottom, center + dip(17));
         const auto titleColor = GetTextColor(dc);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, palette.subtitle);
         DrawTextW(dc, (*detail)[state.language], -1, &description, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
         SetTextColor(dc, titleColor);
-        label.top = center - dip(21);
+        label.top = std::max<LONG>(item.rc.top, center - dip(17));
         label.bottom = center;
     }
 
@@ -1490,7 +1506,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
                     IDC_LANGUAGE_LABEL, IDC_HOTKEY_LABEL, IDC_PLUGIN_KEYWORD_LABEL,
                     IDC_PLUGIN_CREDENTIAL_LABEL, IDC_TRANSLATION_PROVIDER_LABEL })
                     SendSetting(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(state.labelFont.get()), FALSE);
-            font.lfHeight = MulDiv(font.lfHeight, 20, 9);
+            font.lfHeight = MulDiv(font.lfHeight, 16, 9);
             state.heading.reset(CreateFontIndirectW(&font));
             if (state.heading)
             {
@@ -1529,7 +1545,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             wparam == IDC_SETTINGS_NAV || wparam == IDC_PLUGIN_LIST))
     {
         auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
-        RECT size{ 0, 0, 0, wparam == IDC_PLUGIN_LIST ? 24 : wparam == IDC_SETTINGS_NAV ? 21 : 16 };
+        RECT size{ 0, 0, 0, wparam == IDC_PLUGIN_LIST ? 18 : wparam == IDC_SETTINGS_NAV ? 16 : 12 };
         MapDialogRect(dialog, &size);
         item.itemHeight = static_cast<UINT>(size.bottom);
         return TRUE;
