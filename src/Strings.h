@@ -108,7 +108,7 @@ inline constexpr Text startupFailed{
     L"ほかの設定は保存されました。サインイン時の起動設定を更新できませんでした。",
     L"다른 설정은 저장되었지만 로그인 시 실행 설정을 업데이트할 수 없습니다." };
 inline constexpr Text themesFolderFailed{ L"Could not open the themes folder.", L"无法打开主题文件夹。", L"無法開啟佈景主題資料夾。", L"テーマフォルダーを開けませんでした。", L"테마 폴더를 열 수 없습니다." };
-inline constexpr Text closeLauncher{ L"Close ShiroLauncher", L"关闭 ShiroLauncher", L"關閉 ShiroLauncher", L"ShiroLauncher を閉じる", L"ShiroLauncher 닫기" };
+inline constexpr Text hideLauncher{ L"Hide search window", L"隐藏搜索窗口", L"隱藏搜尋視窗", L"検索ウィンドウを隠す", L"검색 창 숨기기" };
 inline constexpr Text openSettings{ L"Settings (Ctrl+,)", L"设置 (Ctrl+,)", L"設定 (Ctrl+,)", L"設定 (Ctrl+,)", L"설정 (Ctrl+,)" };
 inline constexpr Text traySearch{ L"Open search", L"打开搜索", L"開啟搜尋", L"検索を開く", L"검색 열기" };
 inline constexpr Text traySettings{ L"Settings", L"设置", L"設定", L"設定", L"설정" };

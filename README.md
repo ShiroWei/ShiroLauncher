@@ -32,7 +32,7 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 
 ## 使用
 
-从 `out\x64\Release\ShiroLauncher.exe` 启动。按 `Alt+Space` 唤出搜索条，输入后展开应用结果。用方向键选择，按 `Enter` 或双击启动。再次按快捷键或按 `Esc` 隐藏窗口。点关闭按钮退出进程。
+从 `out\x64\Release\ShiroLauncher.exe` 启动。按 `Alt+Space` 唤出搜索条，输入后展开应用结果。用方向键选择，按 `Enter` 或双击启动。再次按快捷键、按 `Esc` 或点击右上角的叉号可隐藏搜索窗口。
 
 后台运行时会在任务栏的系统托盘显示 ShiroLauncher 图标，可能被 Windows 收在「显示隐藏的图标」里。左键打开搜索，右键可打开搜索、进入设置或退出。
 

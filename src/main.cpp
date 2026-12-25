@@ -581,7 +581,7 @@ private:
 
     void ApplyLanguage() const
     {
-        SetWindowTextW(close_, I18n::closeLauncher[Language()]);
+        SetWindowTextW(close_, I18n::hideLauncher[Language()]);
         SetWindowTextW(settingsButton_, I18n::openSettings[Language()]);
         SetWindowTextW(empty_, StatusText());
         SendMessageW(edit_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(I18n::search[Language()]));
@@ -1061,7 +1061,7 @@ private:
             }
             if (LOWORD(wparam) == closeButtonId && reinterpret_cast<HWND>(lparam) == close_)
             {
-                DestroyWindow(window_);
+                Hide();
                 return 0;
             }
             if (reinterpret_cast<HWND>(lparam) == edit_ && HIWORD(wparam) == EN_CHANGE)
