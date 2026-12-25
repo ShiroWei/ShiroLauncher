@@ -66,7 +66,7 @@ inline constexpr Text myMemoryFailed{ L"MyMemory could not translate this text. 
 inline constexpr Text translating{ L"Translating with DeepSeek…", L"正在使用 DeepSeek 翻译…", L"正在使用 DeepSeek 翻譯…" };
 inline constexpr Text translateFailed{ L"Translation failed. Check your connection or API key.", L"翻译失败，请检查网络或 API 密钥。", L"翻譯失敗，請檢查網路或 API 金鑰。" };
 inline constexpr Text copyTranslation{ L"Press Enter to copy", L"按回车复制译文", L"按 Enter 複製譯文" };
-inline constexpr Text copyFailed{ L"Could not copy the translation.", L"无法复制译文。", L"無法複製譯文。" };
+inline constexpr Text copyFailed{ L"Could not copy the result.", L"无法复制结果。", L"無法複製結果。", L"結果をコピーできませんでした。", L"결과를 복사할 수 없습니다." };
 inline constexpr Text calculatorHint{ L"Enter an expression, for example 1+2 or pow(2,3)", L"输入算式，例如 1+2 或 pow(2,3)", L"輸入算式，例如 1+2 或 pow(2,3)" };
 inline constexpr Text calculatorSyntax{ L"Check the expression, for example 2^3 or sqrt(16)", L"请检查算式，例如 2^3 或 sqrt(16)", L"請檢查算式，例如 2^3 或 sqrt(16)" };
 inline constexpr Text calculatorUndefined{ L"The result is undefined or out of range.", L"结果无定义或超出范围。", L"結果無定義或超出範圍。" };
@@ -135,4 +135,13 @@ inline constexpr Text resultCopyFailed{ L"Could not copy the path.", L"无法复
 inline constexpr Text launchFailed{ L"Windows could not open this shortcut.", L"Windows 无法打开此快捷方式。", L"Windows 無法開啟此捷徑。", L"Windows がこのショートカットを開けませんでした。", L"Windows에서 이 바로 가기를 열 수 없습니다." };
 inline constexpr Text windowFailed{ L"Unable to create the launcher window.", L"无法创建启动器窗口。", L"無法建立啟動器視窗。", L"ランチャーのウィンドウを作成できませんでした。", L"런처 창을 만들 수 없습니다." };
 inline constexpr Text indexFailed{ L"Unable to start the application index.", L"无法开始建立应用索引。", L"無法開始建立應用程式索引。", L"アプリのインデックス作成を開始できませんでした。", L"앱 인덱싱을 시작할 수 없습니다." };
+inline constexpr Text plugins{ L"Plugins", L"插件", L"外掛程式", L"プラグイン", L"플러그인" };
+inline constexpr Text pluginIntro{ L"Choose which plugins are available in search.", L"选择哪些插件参与搜索。", L"選擇哪些外掛程式參與搜尋。", L"検索に使うプラグインを選択します。", L"검색에 사용할 플러그인을 선택합니다." };
+inline constexpr Text credentialDetail{ L"Optional. Stored on this device.", L"可选，保存在本机。", L"選填，儲存在此裝置。" };
+inline constexpr Text noPlugins{ L"No plugins installed", L"尚未安装插件", L"尚未安裝外掛程式", L"プラグインがありません", L"설치된 플러그인이 없습니다" };
+inline constexpr Text queryFailed{ L"Unable to start search", L"无法开始搜索", L"無法開始搜尋" };
+inline constexpr Text noResults{ L"No results", L"没有结果", L"沒有結果", L"結果なし", L"결과 없음" };
+inline constexpr Text copyResult{ L"Copy result", L"复制结果", L"複製結果", L"結果をコピー", L"결과 복사" };
+inline constexpr Text pluginOn{ L"On", L"开启", L"開啟", L"オン", L"켜짐" };
+inline constexpr Text pluginOff{ L"Off", L"关闭", L"關閉", L"オフ", L"꺼짐" };
 }

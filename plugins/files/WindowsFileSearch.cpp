@@ -1,4 +1,4 @@
-#include "SearchCommands.h"
+#include "FileSearch.h"
 
 #include <atlbase.h>
 #include <atldbcli.h>
@@ -37,7 +37,7 @@ std::wstring NamePattern(std::wstring_view query)
 }
 }
 
-std::vector<FileResult> FindIndexedFiles(std::wstring_view query, std::stop_token stop)
+std::vector<FileResult> FindIndexedFiles(std::wstring_view query, PluginStop stop)
 {
     if (query.empty() || stop.stop_requested())
         return {};

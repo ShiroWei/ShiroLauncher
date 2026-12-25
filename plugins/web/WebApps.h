@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Settings.h"
+#include "PluginApi.h"
+#include "Strings.h"
 
 #include <memory>
 #include <string_view>
@@ -36,7 +37,5 @@ struct DeleteWebIcon
 };
 using WebIcon = std::unique_ptr<std::remove_pointer_t<HICON>, DeleteWebIcon>;
 
-inline constexpr std::wstring_view webAppArgument = L"--web-app=";
 WebIcon LoadWebAppIcon(const WebApp& app);
-bool StartWebApp(const WebApp& app);
-int RunWebApp(HINSTANCE instance, const WebApp& app, const Settings& settings);
+int RunWebApp(HINSTANCE instance, const WebApp& app, I18n::Language language, PluginWindowStyle palette);

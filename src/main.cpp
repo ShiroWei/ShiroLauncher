@@ -12,32 +12,25 @@
 #include <exception>
 #include <algorithm>
 #include <array>
+#include <map>
 #include <memory>
 #include <thread>
 
-#include "WindowsApps.h"
-#include "Settings.h"
+#include "PluginHost.h"
 #include "Drawing.h"
-#include "SearchCommands.h"
 #include "ResultMenu.h"
-#include "WebApps.h"
-#include "Calculator.h"
 #include "resource.h"
 
 namespace
 {
-constexpr UINT indexReady = WM_APP + 1;
 constexpr int closeButtonId = 101;
 constexpr int settingsButtonId = 102;
 constexpr UINT hideOnBlur = WM_APP + 2;
-constexpr UINT iconsReady = WM_APP + 3;
 constexpr UINT settingsClosed = WM_APP + 5;
 constexpr UINT commandReady = WM_APP + 6;
 constexpr UINT trayMessage = WM_APP + 7;
 constexpr UINT trayId = 1;
-constexpr UINT_PTR fileSearchTimer = 1;
-constexpr UINT_PTR translationTimer = 2;
-constexpr UINT translationDelay = 500;
+constexpr UINT_PTR queryTimer = 1;
 constexpr int searchHeight = 64;
 constexpr int resultTop = 76;
 constexpr int resultHeight = 48;
@@ -45,7 +38,6 @@ constexpr int resultBottom = 10;
 
 using Font = std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)>;
 
-enum class SearchMode { Apps, Files, Translation, Calculator };
 enum ResultAction : UINT { OpenResult = 1, RunResultAsAdmin, RevealResult, CopyResultPath };
 
 std::filesystem::path ShortcutTarget(const std::filesystem::path& shortcut)
@@ -70,31 +62,14 @@ std::wstring_view Trim(std::wstring_view query)
     return first == query.npos ? std::wstring_view{} : query.substr(first, query.find_last_not_of(spaces) - first + 1);
 }
 
-std::pair<std::wstring, std::wstring> TranslationInput(std::wstring_view query, bool deepSeek)
-{
-    const auto arrow = query.rfind(L"->");
-    if (arrow != query.npos)
-    {
-        struct Target { std::wstring_view alias, locale, name; };
-        constexpr Target targets[]{
-            { L"zhs", L"zh-CN", L"Simplified Chinese" }, { L"zht", L"zh-TW", L"Traditional Chinese" },
-            { L"en", L"en", L"English" }, { L"ja", L"ja", L"Japanese" }, { L"ko", L"ko", L"Korean" },
-            { L"fr", L"fr", L"French" }, { L"ru", L"ru", L"Russian" }
-        };
-        const auto code = Trim(query.substr(arrow + 2));
-        for (const auto& [alias, locale, name] : targets)
-            if (code == alias)
-                return { std::wstring(Trim(query.substr(0, arrow))), std::wstring(deepSeek ? name : locale) };
-    }
-    return { std::wstring(query), deepSeek ? L"Simplified Chinese if the source is not Chinese; otherwise English" : L"" };
-}
 using Brush = std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)>;
 using ImageList = std::unique_ptr<std::remove_pointer_t<HIMAGELIST>, decltype(&ImageList_Destroy)>;
 
 class ComApartment
 {
 public:
-    ComApartment() = default;
+    explicit ComApartment(DWORD mode = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
+        : result_(CoInitializeEx(nullptr, mode)) {}
     ComApartment(const ComApartment&) = delete;
     ComApartment& operator=(const ComApartment&) = delete;
     ~ComApartment()
@@ -105,16 +80,13 @@ public:
     bool Succeeded() const { return SUCCEEDED(result_); }
 
 private:
-    HRESULT result_ = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    HRESULT result_;
 };
 
 class LauncherWindow
 {
 public:
-    LauncherWindow()
-    {
-        AddWebApps(apps_);
-    }
+    LauncherWindow() = default;
     LauncherWindow(const LauncherWindow&) = delete;
     LauncherWindow& operator=(const LauncherWindow&) = delete;
     ~LauncherWindow()
@@ -149,26 +121,19 @@ public:
     void ShowSettingsForRecovery() { Show(); OpenSettings(); }
     I18n::Language Language() const { return settings_.language; }
 
-    void StartIndex()
+    void WarmPlugins()
     {
-        indexer_ = std::jthread([this](std::stop_token stop) {
-            const ComApartment apartment;
-            try
-            {
-                if (apartment.Succeeded())
-                    pendingApps_ = IndexWindowsApps(stop);
-                AddWebApps(pendingApps_);
-            }
-            catch (const std::exception&)
-            {
-                // Keep the launcher responsive if an index cannot be built.
-            }
-            if (!stop.stop_requested())
-                PostMessageW(window_, indexReady, 0, 0);
-        });
+        if (!plugins_.List().empty())
+            StartQuery(true);
     }
 
 private:
+    struct QueryWorker
+    {
+        PluginResults pending;
+        std::jthread thread;
+    };
+
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
     {
         if (message == WM_NCCREATE)
@@ -194,8 +159,7 @@ private:
         {
             self.composing_ = false;
             const auto result = DefSubclassProc(window, message, wparam, lparam);
-            if (self.mode_ == SearchMode::Translation && self.translation_.empty())
-                self.ScheduleTranslation();
+            self.UpdateResults();
             return result;
         }
         if (message == WM_KEYDOWN && !self.composing_ && !self.IsComposing())
@@ -209,7 +173,7 @@ private:
             {
             case VK_APPS:
             case VK_F10:
-                if (self.HasPathResults() && self.ResultCount() &&
+                if (self.ResultCount() &&
                     (wparam == VK_APPS || (GetKeyState(VK_SHIFT) & 0x8000)))
                 {
                     self.OpenResultMenu(-1);
@@ -239,55 +203,78 @@ private:
         return DefSubclassProc(window, message, wparam, lparam);
     }
 
+    void CancelQuery()
+    {
+        ++queryGeneration_;
+        KillTimer(window_, queryTimer);
+        for (auto& [id, worker] : workers_)
+            worker.thread.request_stop();
+        queued_ = false;
+        queryRunning_ = false;
+    }
+
     void UpdateResults()
     {
-        wchar_t query[257]{};
-        GetWindowTextW(edit_, query, static_cast<int>(std::size(query)));
-        const std::wstring_view raw(query);
-        auto mode = SearchMode::Apps;
-        std::size_t prefix = 0;
-        if (raw.starts_with(L'=') || raw.starts_with(L'\uFF1D'))
+        wchar_t input[257]{};
+        GetWindowTextW(edit_, input, static_cast<int>(std::size(input)));
+        if (input[0] == L'\uFF1D')
+            input[0] = L'=';
+        if (input[0] && (input[1] == L'\u3000' || input[1] == L'\t'))
+            input[1] = L' ';
+        std::wstring_view text(input);
+        const auto* selected = plugins_.Match(text, settings_);
+        text = Trim(text);
+
+        CancelQuery();
+        selected_ = selected;
+        query_ = text;
+        expanded_ = selected_ || !query_.empty();
+        displayed_ = {};
+        if (expanded_ && IsWindowVisible(window_))
         {
-            mode = SearchMode::Calculator;
-            prefix = 1;
+            queued_ = true;
+            const UINT delay = selected_ && !query_.empty() ? selected_->delayMs : 0;
+            queryDue_ = GetTickCount64() + delay;
+            if (delay || composing_ || IsComposing())
+                SetTimer(window_, queryTimer, delay ? delay : 20, nullptr);
+            else
+                StartQuery();
         }
-        else if (raw.size() >= 2 && std::wstring_view(L" \t\u3000").find(raw[1]) != std::wstring_view::npos)
-        {
-            if (raw[0] == L'f' || raw[0] == L'F')
-                mode = SearchMode::Files;
-            else if (raw[0] == L'w' || raw[0] == L'W')
-                mode = SearchMode::Translation;
-            if (mode != SearchMode::Apps)
-                prefix = 2;
-        }
-        const auto content = Trim(raw.substr(prefix));
-        if (mode != mode_ || content != commandQuery_)
-        {
-            ++queryGeneration_;
-            KillTimer(window_, fileSearchTimer);
-            KillTimer(window_, translationTimer);
-            commandWorker_.request_stop();
-            mode_ = mode;
-            commandQuery_ = content;
-            files_.clear();
-            translation_.clear();
-            translationFailed_ = false;
-            translationPending_ = false;
-            calculation_ = mode_ == SearchMode::Calculator && !content.empty() ? Calculate(content) : Calculation{};
-            filesPending_ = mode_ == SearchMode::Files && !content.empty();
-            if (filesPending_)
-                SetTimer(window_, fileSearchTimer, 220, nullptr);
-            if (mode_ == SearchMode::Translation && !content.empty())
-            {
-                if (commandQuery_ == cachedTranslationQuery_)
-                    translation_ = cachedTranslation_;
-                else
-                    ScheduleTranslation();
-            }
-        }
-        expanded_ = mode_ != SearchMode::Apps || !content.empty();
-        matches_ = mode_ == SearchMode::Apps && expanded_ ? SearchWindowsApps(apps_, content) : std::vector<std::size_t>{};
         RefreshRows();
+    }
+
+    void StartQuery(bool warmup = false)
+    {
+        if (!warmup && (!queued_ || composing_ || IsComposing() || GetTickCount64() < queryDue_))
+            return;
+        auto& worker = workers_[selected_];
+        if (worker.thread.joinable())
+            return;
+        KillTimer(window_, queryTimer);
+        queued_ = false;
+        const auto generation = queryGeneration_;
+        const auto window = window_;
+        const auto* selected = selected_;
+        try
+        {
+            worker.thread = std::jthread([this, &worker, window, generation, selected, text = query_,
+                settings = settings_](std::stop_token stop) {
+                const ComApartment apartment(COINIT_MULTITHREADED);
+                try
+                {
+                    if (apartment.Succeeded())
+                        worker.pending = plugins_.Query(selected, selected != nullptr, text, settings, stop);
+                }
+                catch (...) { worker.pending = {}; }
+                PostMessageW(window, commandReady, generation, reinterpret_cast<LPARAM>(&worker));
+            });
+            queryRunning_ = !warmup;
+        }
+        catch (const std::exception&)
+        {
+            displayed_.status = I18n::queryFailed[Language()];
+            RefreshRows();
+        }
     }
 
     void RefreshRows()
@@ -313,87 +300,15 @@ private:
         ShowWindow(results_, ResultCount() ? SW_SHOWNA : SW_HIDE);
     }
 
-    std::size_t ResultCount() const
-    {
-        if (mode_ == SearchMode::Files)
-            return files_.size();
-        if (mode_ == SearchMode::Translation)
-            return translation_.empty() ? 0 : 1;
-        if (mode_ == SearchMode::Calculator)
-            return calculation_.value.empty() ? 0 : 1;
-        return matches_.size();
-    }
+    std::size_t ResultCount() const { return displayed_.items.size(); }
 
-    const std::wstring& ResultTitle(std::size_t index) const
-    {
-        if (mode_ == SearchMode::Files)
-            return files_[index].name;
-        if (mode_ == SearchMode::Translation)
-            return translation_;
-        if (mode_ == SearchMode::Calculator)
-            return calculation_.value;
-        return apps_[matches_[index]].name;
-    }
+    const std::wstring& ResultTitle(std::size_t index) const { return displayed_.items[index].title; }
 
     const wchar_t* StatusText() const
     {
-        if (mode_ == SearchMode::Calculator)
-            return (commandQuery_.empty() ? I18n::calculatorHint : calculation_.error == CalculationError::Undefined ?
-                I18n::calculatorUndefined : I18n::calculatorSyntax)[Language()];
-        if (mode_ == SearchMode::Files)
-            return (filesPending_ ? I18n::findingFiles : commandQuery_.empty() ? I18n::fileHint : I18n::noFiles)[Language()];
-        if (mode_ == SearchMode::Translation)
-            return (translationPending_ ? (settings_.deepSeekKey.empty() ? I18n::translatingMyMemory : I18n::translating) :
-                translationFailed_ ? (settings_.deepSeekKey.empty() ? I18n::myMemoryFailed : I18n::translateFailed) :
-                I18n::translateHint)[Language()];
-        return (indexComplete_ ? I18n::noApps : I18n::finding)[Language()];
-    }
-
-    void StartFileSearch()
-    {
-        if (commandWorker_.joinable())
-            return;
-        KillTimer(window_, fileSearchTimer);
-        commandWorker_ = std::jthread([this, query = commandQuery_, generation = queryGeneration_](std::stop_token stop) {
-            try { pendingFiles_ = FindFiles(query, stop); }
-            catch (const std::exception&) { pendingFiles_.clear(); }
-            PostMessageW(window_, commandReady, generation, static_cast<LPARAM>(SearchMode::Files));
-        });
-    }
-
-    void ScheduleTranslation()
-    {
-        translationDue_ = GetTickCount64() + translationDelay;
-        SetTimer(window_, translationTimer, translationDelay, nullptr);
-    }
-
-    void StartTranslation()
-    {
-        if (mode_ != SearchMode::Translation || !IsWindowVisible(window_) || commandQuery_.empty() ||
-            !translation_.empty() || translationPending_)
-        {
-            KillTimer(window_, translationTimer);
-            return;
-        }
-        if (modal_ || composing_ || IsComposing() || commandWorker_.joinable() || GetTickCount64() < translationDue_)
-            return;
-        KillTimer(window_, translationTimer);
-        auto [text, target] = TranslationInput(commandQuery_, !settings_.deepSeekKey.empty());
-        if (text.empty())
-            return;
-        translationFailed_ = false;
-        translationPending_ = true;
-        RefreshRows();
-        commandWorker_ = std::jthread([this, text = std::move(text), target = std::move(target),
-            key = settings_.deepSeekKey, generation = queryGeneration_](std::stop_token stop) {
-            try
-            {
-                pendingTranslation_ = key.empty() ? TranslateWithMyMemory(text, target, stop) :
-                    TranslateWithDeepSeek(text, target, key, stop);
-            }
-            catch (const std::exception&) { pendingTranslation_.clear(); }
-            PostMessageW(window_, commandReady, generation, static_cast<LPARAM>(SearchMode::Translation));
-        });
+        if (!displayed_.status.empty())
+            return displayed_.status.c_str();
+        return (queued_ || queryRunning_ ? I18n::finding : I18n::noResults)[Language()];
     }
 
     bool CopyText(const std::wstring& text) const
@@ -407,7 +322,14 @@ private:
         {
             std::copy_n(text.c_str(), text.size() + 1, storage);
             GlobalUnlock(memory);
-            if (OpenClipboard(window_))
+            // Clipboard listeners can briefly hold the clipboard after an update.
+            bool opened = OpenClipboard(window_) != FALSE;
+            for (int retry = 0; !opened && retry < 6; ++retry)
+            {
+                Sleep(12);
+                opened = OpenClipboard(window_) != FALSE;
+            }
+            if (opened)
             {
                 const bool copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
                 CloseClipboard();
@@ -432,86 +354,45 @@ private:
 
     void LaunchSelection()
     {
-        if (!HasPathResults())
-        {
-            if (!ResultCount())
-                return;
-            if (CopyText(ResultTitle(0)))
-                Hide();
-            else
-            {
-                modal_ = true;
-                MessageBoxW(window_, (mode_ == SearchMode::Calculator ? I18n::copyNumberFailed : I18n::copyFailed)[Language()],
-                    L"ShiroLauncher", MB_OK | MB_ICONERROR);
-                modal_ = false;
-            }
-            return;
-        }
         const int selection = ListView_GetNextItem(results_, -1, LVNI_SELECTED);
         if (selection < 0 || static_cast<std::size_t>(selection) >= ResultCount())
             return;
-
-        if (const auto* web = ResultWebApp(selection))
-            OpenWebApp(*web);
-        else if (const auto& id = ResultAppId(selection); !id.empty())
-            ActivatePackagedApp(id);
-        else
-            ExecutePath(mode_ == SearchMode::Files ? files_[selection].path : apps_[matches_[selection]].shortcut, false);
+        const auto& item = displayed_.items[selection];
+        OpenItem(item.action, item.plugin, item.value);
     }
 
-    bool HasPathResults() const { return mode_ == SearchMode::Apps || mode_ == SearchMode::Files; }
-
-    static void AddWebApps(std::vector<WindowsApp>& apps)
+    void OpenItem(PluginAction action, const PluginDescriptor* plugin, std::wstring value)
     {
-        for (const auto& web : webApps)
-            apps.push_back({ web.name, {}, web.id, web.keyword, &web });
-    }
-
-    const WebApp* ResultWebApp(std::size_t row) const
-    {
-        return mode_ == SearchMode::Apps ? apps_[matches_[row]].web : nullptr;
-    }
-
-    std::wstring_view ResultAppId(std::size_t row) const
-    {
-        return mode_ == SearchMode::Apps ? std::wstring_view(apps_[matches_[row]].appId) : std::wstring_view{};
-    }
-
-    void ActivatePackagedApp(std::wstring_view id)
-    {
+        if (action == PluginAction::OpenFile || action == PluginAction::OpenShortcut)
+        {
+            ExecutePath(value, false);
+            return;
+        }
         const bool nested = modal_;
         modal_ = true;
-        Microsoft::WRL::ComPtr<IApplicationActivationManager> manager;
-        auto status = CoCreateInstance(CLSID_ApplicationActivationManager, nullptr, CLSCTX_LOCAL_SERVER,
-            IID_PPV_ARGS(&manager));
-        if (SUCCEEDED(status))
+        bool success = false;
+        try
         {
-            CoAllowSetForegroundWindow(manager.Get(), nullptr);
-            DWORD process = 0;
-            status = manager->ActivateApplication(id.data(), nullptr, AO_NONE, &process);
+            switch (action)
+            {
+            case PluginAction::Copy: success = CopyText(value); break;
+            case PluginAction::Invoke: success = plugin && plugin->invoke && plugin->invoke(value.c_str(), window_); break;
+            case PluginAction::RunInWindow: success = plugin && StartPluginWindow(*plugin, value); break;
+            default: break;
+            }
         }
-        if (SUCCEEDED(status))
+        catch (...) {}
+        if (success)
             Hide();
         else
-            MessageBoxW(window_, I18n::packagedAppFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            MessageBoxW(window_, (action == PluginAction::Copy ? I18n::copyFailed : I18n::launchFailed)[Language()],
+                L"ShiroLauncher", MB_OK | MB_ICONERROR);
         modal_ = nested;
-    }
-
-    void OpenWebApp(const WebApp& app)
-    {
-        if (StartWebApp(app))
-            Hide();
-        else
-        {
-            const bool nested = modal_;
-            modal_ = true;
-            MessageBoxW(window_, I18n::launchWebFailed[Language()], app.name, MB_OK | MB_ICONERROR);
-            modal_ = nested;
-        }
     }
 
     void ExecutePath(std::filesystem::path path, bool elevated)
     {
+        const bool nested = modal_;
         modal_ = true;
         SHELLEXECUTEINFOW execution{ sizeof(execution) };
         execution.fMask = SEE_MASK_FLAG_NO_UI;
@@ -524,12 +405,12 @@ private:
             Hide();
         else if (GetLastError() != ERROR_CANCELLED)
             MessageBoxW(window_, I18n::launchFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
-        modal_ = false;
+        modal_ = nested;
     }
 
     void OpenResultMenu(LPARAM position)
     {
-        if (modal_ || !HasPathResults() || !ResultCount())
+        if (modal_ || !ResultCount())
             return;
         POINT anchor{ GET_X_LPARAM(position), GET_Y_LPARAM(position) };
         int row;
@@ -552,67 +433,61 @@ private:
         if (row < 0 || static_cast<std::size_t>(row) >= ResultCount())
             return;
 
-        const auto* web = ResultWebApp(row);
-        const std::wstring appId(ResultAppId(row));
-        const bool app = mode_ == SearchMode::Apps && !web && appId.empty();
-        // The popup runs a nested message loop. Keep the clicked path stable if results refresh.
-        const auto item = mode_ == SearchMode::Apps ? apps_[matches_[row]].shortcut : files_[row].path;
+        // The popup runs a nested message loop, so keep the clicked result stable.
+        const auto& item = displayed_.items[row];
+        const auto kind = item.action;
+        const auto* plugin = item.plugin;
+        const auto value = item.value;
+        const auto copyText = item.copyText;
+        const bool shortcut = kind == PluginAction::OpenShortcut;
+        const bool path = shortcut || kind == PluginAction::OpenFile;
         SetFocus(results_);
         ListView_SetItemState(results_, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
         ListView_SetItemState(results_, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
 
         const auto language = Language();
-        std::vector<ResultMenuItem> actions{ { OpenResult, I18n::resultOpen[language], L'\uE8A7' } };
-        if (app)
+        std::vector<ResultMenuItem> actions;
+        if (kind != PluginAction::Copy)
+            actions.push_back({ OpenResult, I18n::resultOpen[language], L'\uE8A7' });
+        if (shortcut)
             actions.push_back({ RunResultAsAdmin, I18n::resultRunAs[language], L'\uEA18' });
-        if (!web && appId.empty())
+        if (path)
             actions.push_back({ RevealResult, I18n::resultReveal[language], L'\uE838', true });
-        if (appId.empty())
-            actions.push_back({ CopyResultPath, (web ? I18n::copyUrl : I18n::resultCopyPath)[language], L'\uE8C8' });
+        if (path || !copyText.empty())
+            actions.push_back({ CopyResultPath,
+                (path ? I18n::resultCopyPath : I18n::copyUrl)[language], L'\uE8C8' });
+        if (kind == PluginAction::Copy)
+            actions.push_back({ OpenResult, I18n::copyResult[language], L'\uE8C8' });
 
         modal_ = true;
         const auto action = ShowResultMenu(window_, anchor, actions, palette_);
         if (!window_)
             return;
-        if (web && action == OpenResult)
-            OpenWebApp(*web);
-        else if (!appId.empty() && action == OpenResult)
-            ActivatePackagedApp(appId);
-        else if (action == OpenResult || action == RunResultAsAdmin)
-        {
-            ExecutePath(item, action == RunResultAsAdmin);
-        }
+        if (action == OpenResult)
+            OpenItem(kind, plugin, value);
+        else if (action == RunResultAsAdmin)
+            ExecutePath(value, true);
         else if (action == RevealResult || action == CopyResultPath)
         {
-            if (web)
+            const auto target = shortcut ? ShortcutTarget(value) : std::filesystem::path(value);
+            if (action == RevealResult)
             {
-                if (CopyText(web->url))
-                    Hide();
-                else
-                    MessageBoxW(window_, I18n::resultCopyFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
-            }
-            else
-            {
-                const auto target = app ? ShortcutTarget(item) : item;
-                if (action == RevealResult)
+                PIDLIST_ABSOLUTE location = nullptr;
+                auto status = SHParseDisplayName(target.c_str(), nullptr, &location, 0, nullptr);
+                if (SUCCEEDED(status))
                 {
-                    PIDLIST_ABSOLUTE location = nullptr;
-                    auto status = SHParseDisplayName(target.c_str(), nullptr, &location, 0, nullptr);
-                    if (SUCCEEDED(status))
-                    {
-                        status = SHOpenFolderAndSelectItems(location, 0, nullptr, 0);
-                        ILFree(location);
-                    }
-                    if (SUCCEEDED(status))
-                        Hide();
-                    else
-                        MessageBoxW(window_, I18n::resultRevealFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                    status = SHOpenFolderAndSelectItems(location, 0, nullptr, 0);
+                    ILFree(location);
                 }
-                else if (CopyText(target.native()))
+                if (SUCCEEDED(status))
                     Hide();
                 else
-                    MessageBoxW(window_, I18n::resultCopyFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                    MessageBoxW(window_, I18n::resultRevealFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
             }
+            else if (CopyText(path ? target.native() : copyText))
+                Hide();
+            else
+                MessageBoxW(window_, I18n::resultCopyFailed[language], L"ShiroLauncher", MB_OK | MB_ICONERROR);
         }
         modal_ = false;
         if (IsWindowVisible(window_))
@@ -629,14 +504,13 @@ private:
         if (modal_)
             return;
         modal_ = true;
-        if (EditLauncherSettings(window_, settings_, [this](const Settings& updated) {
+        if (EditLauncherSettings(window_, settings_, plugins_.List(), [this](const Settings& updated) {
                 return ApplySettings(updated);
             }))
         {
             ApplyLanguage();
             ApplyPalette();
-            RefreshRows();
-            StartIcons();
+            UpdateResults();
         }
         modal_ = false;
         PostMessageW(window_, settingsClosed, 0, 0);
@@ -662,66 +536,8 @@ private:
             hotkeyId_ = newId;
             hotkeyRegistered_ = true;
         }
-        if (settings_.deepSeekKey != updated.deepSeekKey)
-        {
-            cachedTranslationQuery_.clear();
-            cachedTranslation_.clear();
-            if (mode_ == SearchMode::Translation)
-            {
-                ++queryGeneration_;
-                commandWorker_.request_stop();
-                translation_.clear();
-                translationFailed_ = false;
-                translationPending_ = false;
-                ScheduleTranslation();
-            }
-        }
         settings_ = updated;
         return nullptr;
-    }
-
-    void StartIcons()
-    {
-        if (!settings_.showIcons || apps_.empty() || iconWorker_.joinable() || !appIcons_.empty())
-            return;
-        try
-        {
-            appIcons_.assign(apps_.size(), -1);
-            iconWorker_ = std::jthread([this](std::stop_token stop) {
-                const ComApartment apartment;
-                if (!apartment.Succeeded())
-                    return;
-                for (std::size_t i = 0; i < apps_.size() && !stop.stop_requested(); ++i)
-                {
-                    if (apps_[i].web)
-                        continue;
-                    SHFILEINFOW info{};
-                    constexpr UINT flags = SHGFI_SYSICONINDEX | SHGFI_SMALLICON;
-                    DWORD_PTR list = 0;
-                    if (apps_[i].appId.empty())
-                        list = SHGetFileInfoW(apps_[i].shortcut.c_str(), 0, &info, sizeof(info), flags);
-                    else
-                    {
-                        const auto target = L"shell:AppsFolder\\" + apps_[i].appId;
-                        PIDLIST_ABSOLUTE pidl = nullptr;
-                        if (SUCCEEDED(SHParseDisplayName(target.c_str(), nullptr, &pidl, 0, nullptr)))
-                        {
-                            list = SHGetFileInfoW(reinterpret_cast<LPCWSTR>(pidl), 0, &info, sizeof(info),
-                                flags | SHGFI_PIDL);
-                            ILFree(pidl);
-                        }
-                    }
-                    if (!list)
-                        continue;
-                    PostMessageW(window_, iconsReady, i, info.iIcon);
-                }
-            });
-        }
-        catch (const std::exception&)
-        {
-            // The launcher remains usable when icon loading cannot start.
-            appIcons_.clear();
-        }
     }
 
     bool IsComposing() const
@@ -934,44 +750,30 @@ private:
         }
         row.left += Dip(13);
         row.right -= Dip(13);
-        const auto* web = ResultWebApp(index);
-        if (settings_.showIcons && mode_ == SearchMode::Apps)
+        const auto& result = displayed_.items[index];
+        if (settings_.showIcons && result.action != PluginAction::Copy)
         {
-            const auto app = matches_[index];
             const int size = Dip(24);
             const int top = (row.top + row.bottom - size) / 2;
-            if (web)
+            ResultIcon shellIcon;
+            if (!result.icon && result.shellIcon >= 0 && shellIcons_)
             {
-                const RECT mark{ row.left, top, row.left + size, top + size };
-                const auto& favicon = webIcons_[web - webApps];
-                if (favicon)
-                {
-                    Drawing::RoundedRect(dc, mark, RGB(248, 249, 252), RGB(227, 230, 237), Dip(9));
-                    const int inset = Dip(3);
-                    DrawIconEx(dc, mark.left + inset, mark.top + inset, favicon.get(),
-                        size - 2 * inset, size - 2 * inset, 0, nullptr, DI_NORMAL);
-                }
-                else
-                {
-                    Drawing::RoundedRect(dc, mark, web->accent, web->accent, Dip(9));
-                    RECT label = mark;
-                    SetBkMode(dc, TRANSPARENT);
-                    SetTextColor(dc, RGB(255, 255, 255));
-                    DrawTextW(dc, web->initials, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                }
+                HICON extracted = nullptr;
+                if (SUCCEEDED(shellIcons_->GetIcon(result.shellIcon, ILD_TRANSPARENT, &extracted)))
+                    shellIcon.reset(extracted);
             }
-            else
+            const auto icon = result.icon ? result.icon.get() : shellIcon ? shellIcon.get() :
+                reinterpret_cast<HICON>(LoadImageW(nullptr, IDI_APPLICATION, IMAGE_ICON, size, size, LR_SHARED));
+            if (!result.icon && !result.iconText.empty())
             {
-                HICON icon = nullptr;
-                if (appIcons_.size() > app && appIcons_[app] >= 0 && shellIcons_)
-                    shellIcons_->GetIcon(appIcons_[app], ILD_TRANSPARENT, &icon);
-                const auto fallback = icon ? nullptr : reinterpret_cast<HICON>(
-                    LoadImageW(nullptr, IDI_APPLICATION, IMAGE_ICON, size, size, LR_SHARED));
-                DrawIconEx(dc, row.left, top,
-                    icon ? icon : fallback, size, size, 0, nullptr, DI_NORMAL);
-                if (icon)
-                    DestroyIcon(icon);
+                RECT mark{ row.left, top, row.left + size, top + size };
+                Drawing::RoundedRect(dc, mark, result.iconColor, result.iconColor, Dip(9));
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, RGB(255, 255, 255));
+                DrawTextW(dc, result.iconText.c_str(), -1, &mark, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
+            else if (icon)
+                DrawIconEx(dc, row.left, top, icon, size, size, 0, nullptr, DI_NORMAL);
             row.left += Dip(38);
         }
         SetBkMode(dc, TRANSPARENT);
@@ -985,11 +787,7 @@ private:
         if (captionFont_)
             SelectObject(dc, captionFont_.get());
         SetTextColor(dc, palette_.subtitle);
-        const auto detail = web ? I18n::website[Language()] : !ResultAppId(index).empty() ? I18n::packagedApp[Language()] :
-            mode_ == SearchMode::Files ? files_[index].path.c_str() :
-            (mode_ == SearchMode::Calculator ? I18n::copyNumber :
-                mode_ == SearchMode::Translation ? I18n::copyTranslation : I18n::application)[Language()];
-        DrawTextW(dc, detail, -1, &subtitle, mode_ == SearchMode::Files ?
+        DrawTextW(dc, result.subtitle.c_str(), -1, &subtitle, result.action == PluginAction::OpenFile ?
             DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_PATH_ELLIPSIS : textFlags);
         if (selected && GetFocus() == results_)
         {
@@ -1061,10 +859,6 @@ private:
 
     void Show()
     {
-        if (settings_.showIcons)
-            for (std::size_t i = 0; i < std::size(webApps); ++i)
-                if (!webIcons_[i])
-                    webIcons_[i] = LoadWebAppIcon(webApps[i]);
         POINT cursor{};
         GetCursorPos(&cursor);
         MONITORINFO monitor{ sizeof(monitor) };
@@ -1084,22 +878,15 @@ private:
         SetForegroundWindow(window_);
         if (GetForegroundWindow() == window_)
             SetFocus(edit_);
-        if (mode_ == SearchMode::Translation && translation_.empty() && !translationPending_)
-            ScheduleTranslation();
+        if (expanded_ && displayed_.items.empty())
+            UpdateResults();
     }
 
     void Hide()
     {
         if (IsWindowVisible(window_))
         {
-            KillTimer(window_, translationTimer);
-            if (mode_ == SearchMode::Translation && translationPending_)
-            {
-                ++queryGeneration_;
-                commandWorker_.request_stop();
-                translationPending_ = false;
-                RefreshRows();
-            }
+            CancelQuery();
             ShowWindow(window_, SW_HIDE);
             if (settings_.clearOnHide)
                 SetWindowTextW(edit_, L"");
@@ -1311,52 +1098,22 @@ private:
             }
             return 0;
         }
-        case indexReady:
-            indexer_.join();
-            apps_.swap(pendingApps_);
-            indexComplete_ = true;
-            UpdateResults();
-            StartIcons();
-            return 0;
         case WM_TIMER:
-            if (wparam == fileSearchTimer && mode_ == SearchMode::Files && filesPending_)
-                StartFileSearch();
-            else if (wparam == translationTimer)
-                StartTranslation();
+            if (wparam == queryTimer)
+                StartQuery();
             return 0;
         case commandReady:
-            commandWorker_.join();
-            if (wparam != queryGeneration_)
-                return 0;
-            if (static_cast<SearchMode>(lparam) == SearchMode::Files)
-            {
-                files_ = std::move(pendingFiles_);
-                filesPending_ = false;
-            }
-            else
-            {
-                translation_ = std::move(pendingTranslation_);
-                translationPending_ = false;
-                translationFailed_ = translation_.empty();
-                if (!translationFailed_)
-                {
-                    cachedTranslationQuery_ = commandQuery_;
-                    cachedTranslation_ = translation_;
-                }
-            }
-            RefreshRows();
-            return 0;
-        case iconsReady:
         {
-            if (wparam >= appIcons_.size())
-                return 0;
-            appIcons_[wparam] = static_cast<int>(lparam);
-            const auto item = std::ranges::find(matches_, wparam);
-            if (mode_ == SearchMode::Apps && settings_.showIcons && item != matches_.end())
+            auto& worker = *reinterpret_cast<QueryWorker*>(lparam);
+            worker.thread.join();
+            if (wparam == queryGeneration_ && IsWindowVisible(window_))
             {
-                const int row = static_cast<int>(item - matches_.begin());
-                ListView_RedrawItems(results_, row, row);
+                queryRunning_ = false;
+                displayed_ = std::move(worker.pending);
+                RefreshRows();
             }
+            worker.pending = {};
+            StartQuery();
             return 0;
         }
         case WM_HOTKEY:
@@ -1375,23 +1132,10 @@ private:
                 icon.uID = trayId;
                 Shell_NotifyIconW(NIM_DELETE, &icon);
             }
-            KillTimer(window_, fileSearchTimer);
-            KillTimer(window_, translationTimer);
-            if (commandWorker_.joinable())
-            {
-                commandWorker_.request_stop();
-                commandWorker_.join();
-            }
-            if (iconWorker_.joinable())
-            {
-                iconWorker_.request_stop();
-                iconWorker_.join();
-            }
-            if (indexer_.joinable())
-            {
-                indexer_.request_stop();
-                indexer_.join();
-            }
+            CancelQuery();
+            for (auto& [id, worker] : workers_)
+                if (worker.thread.joinable())
+                    worker.thread.join();
             UnregisterHotKey(window_, hotkeyId_);
             PostQuitMessage(0);
             return 0;
@@ -1421,38 +1165,24 @@ private:
     ImageList rowHeight_{ nullptr, ImageList_Destroy };
     Settings settings_ = LoadSettings();
     UINT taskbarCreated_{};
-    WebIcon trayIcon_;
+    ResultIcon trayIcon_;
     int hotkeyId_ = 1;
     bool hotkeyRegistered_ = false;
     Palette palette_ = LauncherPalette(settings_.theme);
     int fontDpi_{};
     bool composing_{};
-    bool indexComplete_{};
     bool expanded_{};
     bool modal_{};
-    std::vector<WindowsApp> apps_;
-    std::vector<WindowsApp> pendingApps_;
-    std::vector<std::size_t> matches_;
-    std::jthread indexer_;
-    std::vector<int> appIcons_;
-    std::array<WebIcon, std::size(webApps)> webIcons_;
+    PluginHost plugins_;
     Microsoft::WRL::ComPtr<IImageList> shellIcons_;
-    std::jthread iconWorker_;
-    SearchMode mode_ = SearchMode::Apps;
-    std::wstring commandQuery_;
+    const PluginDescriptor* selected_{};
+    std::wstring query_;
     WPARAM queryGeneration_{};
-    bool filesPending_{};
-    bool translationPending_{};
-    bool translationFailed_{};
-    std::vector<FileResult> files_;
-    std::vector<FileResult> pendingFiles_;
-    std::wstring translation_;
-    std::wstring cachedTranslationQuery_;
-    std::wstring cachedTranslation_;
-    ULONGLONG translationDue_{};
-    std::wstring pendingTranslation_;
-    Calculation calculation_;
-    std::jthread commandWorker_;
+    ULONGLONG queryDue_{};
+    bool queued_{};
+    bool queryRunning_{};
+    PluginResults displayed_;
+    std::map<const PluginDescriptor*, QueryWorker> workers_;
 };
 }
 
@@ -1463,13 +1193,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
         return 1;
     const Drawing::Session drawing;
     const auto command = Trim(commandLine);
-    if (command.starts_with(webAppArgument))
-    {
-        for (const auto& app : webApps)
-            if (command.substr(webAppArgument.size()) == app.id)
-                return RunWebApp(instance, app, LoadSettings());
-        return 1;
-    }
+    if (command.starts_with(pluginWindowArgument))
+        return PluginHost{}.RunWindow(instance, command.substr(pluginWindowArgument.size()), LoadSettings());
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_HOTKEY_CLASS };
     if (!InitCommonControlsEx(&controls))
         return 1;
@@ -1483,7 +1208,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
     const bool hotkeyRegistered = launcher.RegisterShortcut();
     try
     {
-        launcher.StartIndex();
+        launcher.WarmPlugins();
     }
     catch (const std::exception&)
     {

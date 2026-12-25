@@ -1,0 +1,10 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PluginLibraries>Ole32.lib;OleAut32.lib;Shell32.lib;Shlwapi.lib</PluginLibraries>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="files\Plugin.cpp" />
+    <ClCompile Include="files\FileSearch.cpp" />
+    <ClCompile Include="files\WindowsFileSearch.cpp" />
+  </ItemGroup>
+</Project>

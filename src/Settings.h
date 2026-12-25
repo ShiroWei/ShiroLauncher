@@ -4,7 +4,9 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "Strings.h"
 
@@ -28,6 +30,13 @@ struct Palette
     COLORREF buttonPressed;
 };
 
+struct PluginInfo
+{
+    std::wstring id;
+    std::array<std::wstring, 5> names;
+    std::wstring version, author, date, credentialLabel;
+};
+
 struct Settings
 {
     enum class Backdrop { Solid, Mica, Acrylic };
@@ -40,7 +49,11 @@ struct Settings
     UINT hotkeyKey = VK_SPACE;
     Backdrop backdrop = Backdrop::Solid;
     I18n::Language language = I18n::Language::English;
-    std::wstring deepSeekKey;
+    std::map<std::wstring, std::wstring, std::less<>> pluginCredentials;
+    std::vector<std::wstring> disabledPlugins;
+
+    const std::wstring& PluginCredential(std::wstring_view id) const;
+    bool PluginEnabled(std::wstring_view id) const;
 };
 
 std::filesystem::path ThemesFolder();
@@ -49,5 +62,5 @@ Palette LauncherPalette(const std::wstring& theme);
 Settings LoadSettings();
 bool SaveSettings(const Settings& settings);
 
-bool EditLauncherSettings(HWND owner, const Settings& settings,
+bool EditLauncherSettings(HWND owner, const Settings& settings, const std::vector<PluginInfo>& plugins,
     const std::function<const wchar_t*(const Settings&)>& apply);

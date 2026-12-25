@@ -1,0 +1,9 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PluginLibraries>Ole32.lib;Shell32.lib</PluginLibraries>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="common\AppPlugin.cpp" />
+    <ClCompile Include="common\WindowsApps.cpp" />
+  </ItemGroup>
+</Project>

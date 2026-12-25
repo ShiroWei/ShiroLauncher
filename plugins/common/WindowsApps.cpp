@@ -177,7 +177,7 @@ std::optional<Match> Rank(std::wstring_view name, std::wstring_view query)
 }
 }
 
-static void AddPackagedApps(std::vector<WindowsApp>& apps, std::stop_token stop)
+static void AddPackagedApps(std::vector<WindowsApp>& apps, PluginStop stop)
 {
     using Microsoft::WRL::ComPtr;
     ComPtr<IShellItem> folder;
@@ -213,13 +213,14 @@ static void AddPackagedApps(std::vector<WindowsApp>& apps, std::stop_token stop)
         const auto status = item->GetDisplayName(SIGDN_NORMALDISPLAY, &rawName);
         const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(rawName, CoTaskMemFree);
         if (SUCCEEDED(status) && name && *name)
-            apps.push_back({ name.get(), {}, {}, {}, nullptr, id.get() });
+            apps.push_back({ name.get(), {}, {}, {}, id.get() });
     }
 }
 
-std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop)
+std::vector<WindowsApp> IndexWindowsApps(PluginStop stop, bool packaged)
 {
     std::vector<WindowsApp> apps;
+    if (!packaged)
     for (const auto* id : std::array{ &FOLDERID_Programs, &FOLDERID_CommonPrograms })
     {
         if (stop.stop_requested())
@@ -241,7 +242,8 @@ std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop)
         }
     }
 
-    AddPackagedApps(apps, stop);
+    if (packaged)
+        AddPackagedApps(apps, stop);
     std::ranges::sort(apps, [](const WindowsApp& left, const WindowsApp& right) {
         const int order = CompareStringOrdinal(left.name.c_str(), -1, right.name.c_str(), -1, TRUE);
         if (order != CSTR_EQUAL)
@@ -265,7 +267,7 @@ std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop)
     return apps;
 }
 
-std::vector<std::size_t> SearchWindowsApps(const std::vector<WindowsApp>& apps, std::wstring_view query)
+std::vector<WindowsAppMatch> SearchWindowsApps(const std::vector<WindowsApp>& apps, std::wstring_view query)
 {
     const auto start = query.find_first_not_of(L" \t\u3000");
     query = start == std::wstring_view::npos ? std::wstring_view{} :
@@ -323,9 +325,10 @@ std::vector<std::size_t> SearchWindowsApps(const std::vector<WindowsApp>& apps, 
         return left.index < right.index;
     });
 
-    std::vector<std::size_t> results;
+    std::vector<WindowsAppMatch> results;
     results.reserve(limit);
     for (std::size_t i = 0; i < limit; ++i)
-        results.push_back(ranked[i].index);
+        results.push_back({ ranked[i].index, static_cast<unsigned>(ranked[i].match.tier) * 1024u +
+            static_cast<unsigned>(ranked[i].match.offset) });
     return results;
 }

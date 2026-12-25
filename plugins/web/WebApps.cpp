@@ -9,6 +9,7 @@
 #include <WebView2.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 
@@ -50,7 +51,7 @@ struct WebWindow
 {
     const WebApp& app;
     I18n::Language language;
-    Palette palette;
+    PluginWindowStyle palette;
     HWND window{};
     ComPtr<ICoreWebView2Controller> view;
     ComPtr<ICoreWebView2> page;
@@ -334,27 +335,9 @@ WebIcon LoadWebAppIcon(const WebApp& app)
     return WebIcon(icon);
 }
 
-bool StartWebApp(const WebApp& app)
+int RunWebApp(HINSTANCE instance, const WebApp& app, I18n::Language language, PluginWindowStyle palette)
 {
-    wchar_t executable[32768]{};
-    const auto length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
-    if (!length || length >= std::size(executable))
-        return false;
-    std::wstring command = L"\"" + std::wstring(executable, length) + L"\" ";
-    command += webAppArgument;
-    command += app.id;
-    STARTUPINFOW startup{ sizeof(startup) };
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(executable, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process))
-        return false;
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return true;
-}
-
-int RunWebApp(HINSTANCE instance, const WebApp& app, const Settings& settings)
-{
-    const auto state = std::make_shared<WebWindow>(WebWindow{ app, settings.language, LauncherPalette(settings.theme) });
+    const auto state = std::make_shared<WebWindow>(WebWindow{ app, language, palette });
     state->url = app.url;
     state->location = HostName(app.url);
     WNDCLASSW type{};
@@ -384,7 +367,7 @@ int RunWebApp(HINSTANCE instance, const WebApp& app, const Settings& settings)
     const BOOL dark = state->palette.dark;
     DwmSetWindowAttribute(state->window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     const auto makeButton = [&](int id, const I18n::Text& text) {
-        return CreateWindowExW(0, L"BUTTON", text[settings.language], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        return CreateWindowExW(0, L"BUTTON", text[language], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             0, 0, 0, 0, state->window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, nullptr);
     };
     state->back = makeButton(backButton, I18n::webBack);
