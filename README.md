@@ -26,9 +26,13 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 
 ## 界面预览
 
-双栏设置可调整热键、登录自启、配色、窗口材质和五种界面语言。
+设置页采用与 VS Code 相同的搜索、分类和设置行布局，可调整主题、界面字体、动效、启动器行为和插件。更改会立即保存。
 
-<img src="docs/screenshots/settings.png" alt="简体中文双栏设置页" width="450">
+<img src="docs/screenshots/settings.png" alt="VS Code 风格设置页" width="520">
+
+插件页按已安装列表和详情分栏显示。
+
+<img src="docs/screenshots/plugins.png" alt="设置页的插件列表与详情" width="520">
 
 ## 使用
 
@@ -40,13 +44,13 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 
 右键应用结果，或选中结果后按 `Shift+F10`，可打开、以管理员身份运行、在资源管理器定位或复制路径。管理员运行由 Windows 处理 UAC。定位和复制优先使用快捷方式指向的现有目标，取不到时使用快捷方式路径。文件搜索结果也支持打开、定位和复制路径。菜单使用当前主题色。
 
-点齿轮或按 `Ctrl+,` 打开设置。左侧 **Appearance** 管理主题和材质，**Interaction** 管理热键、失焦隐藏、隐藏时清空搜索、应用图标和登录自启。失焦隐藏、清空搜索和应用图标默认开启。点 **Save changes** 后，设置保存在 `%LOCALAPPDATA%\ShiroLauncher\Settings.ini`。
+点齿轮或按 `Ctrl+,` 打开设置。设置页顶部支持搜索，左侧分为 **常用设置**、**外观**、**启动器**、**字体** 和 **插件**。主题、语言、材质、动效、热键、失焦隐藏、隐藏时清空搜索、应用图标、登录自启、界面字体与字号以及插件配置都可以在这里修改；修改后自动保存到 `%LOCALAPPDATA%\ShiroLauncher\Settings.ini`，没有单独的保存按钮。
 
-勾选 **Start ShiroLauncher when I sign in** 并保存，可在当前用户登录 Windows 后自动启动。默认关闭。自启使用勾选时运行的 EXE 路径，移动 EXE 后请重新关闭并开启此选项。
+勾选 **登录 Windows 时启动 ShiroLauncher** 后，当前用户登录 Windows 时会自动启动当前版本。自启路径在每次启动和保存时都会更新为正在运行的 EXE，因此从旧版本升级或移动目录后不会继续启动旧版本。
 
-在 **Hotkey** 输入框按下新的组合键并保存。支持 Alt、Ctrl、Shift 中至少一个修饰键。新热键注册成功后立即生效。
+点击 **快捷键** 后按下新的组合键即可录入。支持 Alt、Ctrl、Shift 中至少一个修饰键，F12 为 Windows 保留键。点击 **恢复默认** 可回到 `Alt + Space`。新热键注册成功后立即生效。
 
-在 **Appearance → Language** 可选择 English、简体中文、繁體中文、日本語或 한국어。首次使用跟随 Windows 显示语言，保存后记住选择。单条翻译缺失时显示英文。新增界面文案时，在 `src/Strings.h` 中提供英文和中文，暂缺的译文可以留空。
+在 **外观 → 语言** 可选择 English、简体中文、繁體中文、日本語或 한국어。首次使用跟随 Windows 显示语言，更改后立即生效。**字体** 页可从系统已安装字体中选择界面字体，并调整字号（9–18）；设置窗口和搜索窗口都会应用。**启用动效** 控制主题切换、页面切换和控件过渡，关闭或系统开启“减少动态效果”时不会播放动画。单条翻译缺失时显示英文。新增界面文案时，在 `src/Strings.h` 中提供英文和中文，暂缺的译文可以留空。
 
 每次启动时建立应用索引，收录开始菜单快捷方式、桌面上指向 EXE 的快捷方式，以及 Windows 已注册的打包应用。常见的卸载快捷方式会被过滤。同名桌面应用和网页入口会分别标记。安装或删除应用后，可重新启动 ShiroLauncher 刷新索引。
 
@@ -54,7 +58,7 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 
 ## 插件
 
-右侧设置内容可连续滚动，侧栏跳到对应分组。顶部搜索支持选项名称、说明和插件名称，按 `Ctrl+F` 聚焦，`Esc` 清除搜索。在「设置 → 插件」查看各插件的名称、版本、作者和日期。点击右侧开关或选中一行按空格，再点保存即可启用或停用。选择左侧的插件子项可跳到唤醒词等配置，留空使用默认值。单词和参数之间用空格，计算器的 `=` 可以紧接算式。保存时会提示重复词及对应插件。
+设置页搜索支持选项名称、说明和插件名称，按 `Ctrl+F` 聚焦，`Esc` 清除搜索。左侧分类可跳到常用设置、外观、启动器、字体和插件。**插件** 页按 VS Code 扩展视图分为已安装列表和详情：选择插件后，右侧显示该插件的启用状态、唤醒词以及翻译服务等配置，不会再固定跳到同一个位置。唤醒词留空时使用默认值，输入框会用占位文字显示“默认：f”等默认项，并在说明中给出默认唤醒词；没有唤醒词的插件会显示“无唤醒词（按名称直接匹配）”。重复唤醒词会在输入框下方提示并拒绝写入，不会覆盖当前配置。单词和参数之间用空格，计算器的 `=` 可以紧接算式。
 
 | 插件 | DLL | 搜索入口 |
 | --- | --- | --- |
@@ -90,7 +94,7 @@ EXE 旁的 `plugins/` 中每个 DLL 可以独立移除。先从托盘退出，�
 
 `[Colors]` 中的每项使用 `#RRGGBB`，可独立修改窗口、搜索框、结果列表、选中态、空状态、副标题和按钮。省略或填写无效颜色时，使用 `[Theme]` 中 `Base=Light` 或 `Base=Dark` 的默认值。其他应用的主题需要把颜色映射到这些键。Windows 高对比度开启时，启动器使用系统配色。
 
-设置页的 **Material** 可选 Solid（纯色）、Mica（云母）或 Acrylic（亚克力毛玻璃）。材质应用于搜索窗口以及设置窗口的标题栏和边缘，设置正文使用主题底色。Mica 和 Acrylic 使用 Windows 11 22H2 或更新版本的系统背景材质。Windows 的透明效果和高对比度设置会影响实际效果。切换设置栏目时遵循系统的动画效果偏好。
+设置页的 **背景材质** 可选 Solid（纯色）、Mica（云母）或 Acrylic（亚克力毛玻璃），应用于搜索窗口。Mica 和 Acrylic 使用 Windows 11 22H2 或更新版本的系统背景材质。Windows 的透明效果和高对比度设置会影响搜索窗口的实际效果。设置页的 **启用动效** 控制主题切换和页面过渡；关闭后不播放主题与页面动效，系统“减少动态效果”开启时也会自动停用。
 
 ## 构建
 
@@ -102,7 +106,7 @@ msbuild ShiroLauncher.sln /restore /p:RestorePackagesConfig=true /p:Configuratio
 
 运行需要支持每显示器 DPI 感知 V2 的 x64 Windows。Release 使用静态 MSVC CRT，运行时调用 Windows 自带组件。
 
-网页窗口需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)。无法初始化时会询问是否改用默认浏览器。构建使用 NuGet 还原的 [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) SDK，静态链接其加载器。分享时一并保留 EXE、所需的插件 DLL 和输出目录中的 `WebView2-LICENSE.txt` 和 `WebView2-NOTICE.txt`。
+网页窗口和设置页的 VS Code 风格界面需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)。网页窗口无法初始化时会询问是否改用默认浏览器；设置页无法使用 WebView2 时会回退到原生设置页。构建使用 NuGet 还原的 [Microsoft.Web.WebView2 1.0.4402.50](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) SDK，静态链接其加载器。分享时一并保留 EXE、所需的插件 DLL 和输出目录中的 `WebView2-LICENSE.txt` 和 `WebView2-NOTICE.txt`。
 
 在独立输出目录构建纯宿主可使用 `/p:BuildPlugins=false`。发布时保留 `ShiroLauncher.exe` 与同级 `plugins/` 的相对位置，只携带需要的 DLL。
 
@@ -114,7 +118,7 @@ msbuild ShiroLauncher.sln /restore /p:RestorePackagesConfig=true /p:Configuratio
 | --- | --- | --- |
 | [PowerToys Run v0.102.0](https://github.com/microsoft/PowerToys/tree/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher) | 热键搜索窗口、Program 插件的应用发现和启动行为、通过 OLE DB 查询 Windows Search 的 `SystemIndex`。 | 使用 Windows 公共 API 独立实现。上游 Launcher 为 [MIT](https://github.com/microsoft/PowerToys/blob/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher/LICENSE)。 |
 | [Wox](https://github.com/Wox-launcher/Wox) | 插件化搜索提供者和带关键词的插件入口。 | 作为设计参考，当前 DLL 接口与宿主加载机制由 ShiroLauncher 实现。Wox 当前仓库采用 GPL-3.0。 |
-| [Visual Studio Code 设置编辑器](https://github.com/microsoft/vscode/blob/f5b2b95fc58245ca7c5f0b3f99eca15ae33e18fe/src/vs/workbench/contrib/preferences/browser/settingsEditor2.ts) | 顶部设置搜索、目录与正文滚动同步、设置项排版。 | ShiroLauncher 用 Win32 独立实现。上游为 [MIT](https://github.com/microsoft/vscode/blob/f5b2b95fc58245ca7c5f0b3f99eca15ae33e18fe/LICENSE.txt)。 |
+| [Visual Studio Code 设置与扩展编辑器](https://github.com/microsoft/vscode/blob/f5b2b95fc58245ca7c5f0b3f99eca15ae33e18fe/src/vs/workbench/contrib/preferences/browser/settingsEditor2.ts) | 顶部设置搜索、分类目录、设置行排版、字体与动效设置，以及已安装扩展的列表和详情分栏。 | ShiroLauncher 使用 Win32 宿主与 WebView2 独立实现界面与交互，未复制上游源码。上游为 [MIT](https://github.com/microsoft/vscode/blob/f5b2b95fc58245ca7c5f0b3f99eca15ae33e18fe/LICENSE.txt)。 |
 | [YYZTools](https://github.com/jearry/yyzTools) | 从启动器搜索本地文件和文件夹、从独立网页窗口使用工具。网站选择参考本机安装的 `Modules/Web` 和 `Modules/AI`。 | 文件搜索用 Win32 枚举，网页窗口用微软 WebView2 SDK，均在本工程实现。网页条目使用公开站点地址，图标由 WebView2 从站点读取，未引入模块内嵌的 PNG。YYZTools 的命令面板和文件索引引擎属于专有组件，[MIT 条款仅适用于列出的开源目录](https://github.com/jearry/yyzTools/blob/ae8680e982143d8256989440c215f9344cf031fa/LICENSE)。 |
 | [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator/tree/c1e289ff41737d939cd9893c169e6f81f7ff52bd) | 停打后翻译、`->ja` 等目标语种后缀和回车复制。 | 停打检测、命令解析、结果展示和翻译请求均在本工程实现。上游项目为 [MIT](https://github.com/N0I0C0K/PowerTranslator/blob/c1e289ff41737d939cd9893c169e6f81f7ff52bd/LICENSE)。 |
 

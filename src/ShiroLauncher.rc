@@ -2,6 +2,9 @@
 #include "resource.h"
 
 IDI_SHIROLAUNCHER ICON "ShiroLauncher.ico"
+IDR_SETTINGS_HTML RCDATA "settingsweb\\settings.html"
+IDR_SETTINGS_CSS RCDATA "settingsweb\\settings.css"
+IDR_SETTINGS_JS RCDATA "settingsweb\\settings.js"
 
 IDD_SETTINGS DIALOGEX 0, 0, 494, 296
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU

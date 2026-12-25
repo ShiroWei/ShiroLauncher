@@ -557,7 +557,8 @@ private:
     {
         if (command == L"settings" || command == L"appearance" || command == L"plugins")
         {
-            OpenSettings(command == L"plugins" ? 2 : command == L"appearance" ? 0 : -1);
+            OpenSettings(command == L"plugins" ? static_cast<int>(SettingsSection::Plugins) :
+                command == L"appearance" ? static_cast<int>(SettingsSection::Appearance) : -1);
             return;
         }
         if (command.starts_with(L"theme:"))
@@ -623,18 +624,15 @@ private:
             });
         }
         if (settingsDialog_ && page >= 0)
-        {
-            const auto nav = GetDlgItem(settingsDialog_, IDC_SETTINGS_NAV);
-            SendMessageW(nav, LB_SETCURSEL, page, 0);
-            SendMessageW(settingsDialog_, WM_COMMAND, MAKEWPARAM(IDC_SETTINGS_NAV, LBN_SELCHANGE),
-                reinterpret_cast<LPARAM>(nav));
-        }
+            SelectLauncherSettingsPage(settingsDialog_, page);
     }
 
     const wchar_t* ApplySettings(const Settings& updated)
     {
         const bool changed = !hotkeyRegistered_ || updated.hotkeyModifiers != settings_.hotkeyModifiers ||
             updated.hotkeyKey != settings_.hotkeyKey;
+        const bool fontChanged = updated.uiFontFamily != settings_.uiFontFamily ||
+            updated.uiFontSize != settings_.uiFontSize;
         const int newId = hotkeyId_ == 1 ? 2 : 1;
         if (changed && !RegisterHotKey(window_, newId, updated.hotkeyModifiers | MOD_NOREPEAT, updated.hotkeyKey))
             return I18n::hotkeyUnavailable[updated.language];
@@ -652,6 +650,11 @@ private:
             hotkeyRegistered_ = true;
         }
         settings_ = updated;
+        if (fontChanged)
+        {
+            fontDpi_ = 0;
+            Layout();
+        }
         return nullptr;
     }
 
@@ -755,12 +758,15 @@ private:
             NONCLIENTMETRICSW metrics{ sizeof(metrics) };
             if (SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi))
                 fontDetails = metrics.lfMessageFont;
-            fontDetails.lfHeight = -Dip(16);
+            if (!settings_.uiFontFamily.empty())
+                wcsncpy_s(fontDetails.lfFaceName, settings_.uiFontFamily.c_str(), _TRUNCATE);
+            const int baseFont = std::clamp(settings_.uiFontSize, 9, 18);
+            fontDetails.lfHeight = -Dip(baseFont + 3);
             fontDetails.lfQuality = CLEARTYPE_QUALITY;
             Font body(CreateFontIndirectW(&fontDetails), DeleteObject);
-            fontDetails.lfHeight = -Dip(18);
+            fontDetails.lfHeight = -Dip(baseFont + 5);
             Font input(CreateFontIndirectW(&fontDetails), DeleteObject);
-            fontDetails.lfHeight = -Dip(12);
+            fontDetails.lfHeight = -Dip(std::max(10, baseFont - 1));
             captionFont_.reset(CreateFontIndirectW(&fontDetails));
             if (body)
             {
@@ -1567,6 +1573,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
     const auto command = Trim(commandLine);
     if (command.starts_with(pluginWindowArgument))
         return PluginHost{}.RunWindow(instance, command.substr(pluginWindowArgument.size()), LoadSettings());
+    RepairLauncherStartup();
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_HOTKEY_CLASS };
     if (!InitCommonControlsEx(&controls))
         return 1;

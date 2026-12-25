@@ -21,6 +21,8 @@
 
 namespace
 {
+std::wstring SanitizeFontFamily(std::wstring value);
+
 constexpr Palette light{ false, RGB(243, 243, 243), RGB(243, 243, 243), RGB(197, 197, 197),
     RGB(27, 27, 27), RGB(97, 97, 97), RGB(243, 243, 243), RGB(27, 27, 27),
     RGB(229, 229, 229), RGB(27, 27, 27), RGB(0, 103, 192), RGB(97, 97, 97), RGB(97, 97, 97),
@@ -287,6 +289,9 @@ Settings LoadSettings()
         return settings;
     const auto file = folder / L"Settings.ini";
     settings.useMyMemory = GetPrivateProfileIntW(L"Launcher", L"UseMyMemory", 0, file.c_str()) != 0;
+    settings.animations = GetPrivateProfileIntW(L"Launcher", L"Animations", 1, file.c_str()) != 0;
+    settings.uiFontFamily = SanitizeFontFamily(ReadValue(file, L"Launcher", L"UiFontFamily"));
+    settings.uiFontSize = std::clamp<int>(GetPrivateProfileIntW(L"Launcher", L"UiFontSize", 13, file.c_str()), 9, 18);
     std::vector<wchar_t> prefixKeys(32768);
     GetPrivateProfileStringW(L"PluginKeywords", nullptr, L"", prefixKeys.data(),
         static_cast<DWORD>(prefixKeys.size()), file.c_str());
@@ -382,7 +387,10 @@ bool SaveSettings(const Settings& settings)
         L"\r\nClearOnHide=" + (settings.clearOnHide ? L"1" : L"0") +
         L"\r\nShowIcons=" + (settings.showIcons ? L"1" : L"0") +
         L"\r\nHotkeyModifiers=" + std::to_wstring(settings.hotkeyModifiers) +
-        L"\r\nHotkeyKey=" + std::to_wstring(settings.hotkeyKey) + L"\r\n";
+        L"\r\nHotkeyKey=" + std::to_wstring(settings.hotkeyKey) +
+        L"\r\nAnimations=" + (settings.animations ? L"1" : L"0") +
+        L"\r\nUiFontFamily=" + SanitizeFontFamily(settings.uiFontFamily) +
+        L"\r\nUiFontSize=" + std::to_wstring(std::clamp(settings.uiFontSize, 9, 18)) + L"\r\n";
     content += settings.useMyMemory ? L"UseMyMemory=1\r\n" : L"UseMyMemory=0\r\n";
     content += L"\r\n[PluginKeywords]\r\n";
     for (const auto& [id, prefix] : settings.pluginPrefixes)
@@ -410,30 +418,51 @@ namespace
 constexpr wchar_t startupKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t startupName[] = L"ShiroLauncher";
 
-LSTATUS ReadStartup()
+enum class StartupValue { Missing, Present, Error };
+
+std::wstring CurrentExecutable()
 {
-    DWORD size = 0;
-    const auto result = RegGetValueW(HKEY_CURRENT_USER, startupKey, startupName,
-        RRF_RT_ANY, nullptr, nullptr, &size);
-    return result;
+    std::wstring path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!length || length >= path.size())
+        return {};
+    path.resize(length);
+    return path;
 }
 
-bool SetStartup(bool enabled)
+StartupValue ReadStartupValue(std::wstring& command)
 {
-    if (!enabled)
-    {
-        const auto result = RegDeleteKeyValueW(HKEY_CURRENT_USER, startupKey, startupName);
-        return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
-    }
+    command.clear();
+    DWORD type = 0;
+    DWORD size = 0;
+    const LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, startupKey, startupName,
+        RRF_RT_ANY, &type, nullptr, &size);
+    if (status == ERROR_FILE_NOT_FOUND)
+        return StartupValue::Missing;
+    if (status != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || !size)
+        return status == ERROR_SUCCESS ? StartupValue::Present : StartupValue::Error;
+    std::vector<wchar_t> value(size / sizeof(wchar_t) + 1);
+    DWORD capacity = static_cast<DWORD>(value.size() * sizeof(wchar_t));
+    if (RegGetValueW(HKEY_CURRENT_USER, startupKey, startupName, RRF_RT_ANY, &type,
+            value.data(), &capacity) != ERROR_SUCCESS)
+        return StartupValue::Error;
+    value.back() = L'\0';
+    command = value.data();
+    return StartupValue::Present;
+}
 
-    // The Run key supports command lines of up to 260 characters, including quotes.
-    wchar_t path[261]{};
-    const DWORD length = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
-    if (!length || length + 2 > 260)
-        return false;
-    const std::wstring command = L"\"" + std::wstring(path, length) + L"\"";
-    return RegSetKeyValueW(HKEY_CURRENT_USER, startupKey, startupName, REG_SZ,
-        command.c_str(), static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+std::wstring SanitizeFontFamily(std::wstring value)
+{
+    value.erase(std::remove_if(value.begin(), value.end(), [](wchar_t c) {
+        return c == L'\r' || c == L'\n' || c == L'\0';
+    }), value.end());
+    const auto first = value.find_first_not_of(L" \t");
+    if (first == std::wstring::npos)
+        return {};
+    value = value.substr(first, value.find_last_not_of(L" \t") - first + 1);
+    if (value.size() > 128)
+        value.resize(128);
+    return value;
 }
 
 HWND SettingControl(HWND dialog, int id);
@@ -1495,10 +1524,9 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         if (settings.hotkeyModifiers & MOD_CONTROL) flags |= HOTKEYF_CONTROL;
         if (settings.hotkeyModifiers & MOD_SHIFT) flags |= HOTKEYF_SHIFT;
         SendSetting(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(settings.hotkeyKey, flags), 0);
-        const auto startup = ReadStartup();
-        CheckSetting(dialog, IDC_START_WITH_WINDOWS, startup == ERROR_SUCCESS ? BST_CHECKED : BST_UNCHECKED);
-        EnableWindow(SettingControl(dialog, IDC_START_WITH_WINDOWS),
-            startup == ERROR_SUCCESS || startup == ERROR_FILE_NOT_FOUND);
+        CheckSetting(dialog, IDC_START_WITH_WINDOWS,
+            IsLauncherStartupRegistered() ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(SettingControl(dialog, IDC_START_WITH_WINDOWS), TRUE);
         LOGFONTW font{};
         const auto original = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
         if (original && GetObjectW(original, sizeof(font), &font))
@@ -1694,7 +1722,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             CheckedSetting(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
             CheckedSetting(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
             modifiers, key, SelectedBackdrop(dialog), state.language, state.credentials, state.disabled, state.keywords,
-            SendSetting(dialog, IDC_TRANSLATION_PROVIDER, CB_GETCURSEL, 0, 0) == 0
+            SendSetting(dialog, IDC_TRANSLATION_PROVIDER, CB_GETCURSEL, 0, 0) == 0,
+            state.settings.animations, state.settings.uiFontFamily, state.settings.uiFontSize
         };
         if (!updated.useMyMemory && updated.PluginCredential(L"translation").empty())
         {
@@ -1752,9 +1781,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             if (IsWindowEnabled(startup))
             {
                 const bool enabled = CheckedSetting(dialog, IDC_START_WITH_WINDOWS) == BST_CHECKED;
-                const auto previous = ReadStartup();
-                if ((previous != ERROR_SUCCESS && previous != ERROR_FILE_NOT_FOUND) ||
-                    (enabled != (previous == ERROR_SUCCESS) && !SetStartup(enabled)))
+                if (!SetLauncherStartup(enabled))
                 {
                     MessageBoxW(dialog, I18n::startupFailed[state.language],
                         L"ShiroLauncher", MB_OK | MB_ICONERROR);
@@ -1828,7 +1855,46 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 }
 }
 
-HWND OpenLauncherSettings(const Settings& settings, std::vector<PluginInfo> plugins,
+std::wstring LauncherStartupCommand()
+{
+    const auto executable = CurrentExecutable();
+    return executable.empty() ? std::wstring{} : L"\"" + executable + L"\"";
+}
+
+bool IsLauncherStartupRegistered()
+{
+    std::wstring command;
+    return ReadStartupValue(command) == StartupValue::Present;
+}
+
+bool SetLauncherStartup(bool enabled)
+{
+    if (!enabled)
+    {
+        const LSTATUS result = RegDeleteKeyValueW(HKEY_CURRENT_USER, startupKey, startupName);
+        return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
+    }
+    const auto command = LauncherStartupCommand();
+    if (command.empty())
+        return false;
+    return RegSetKeyValueW(HKEY_CURRENT_USER, startupKey, startupName, REG_SZ,
+        command.c_str(), static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
+bool RepairLauncherStartup()
+{
+    std::wstring command;
+    const auto state = ReadStartupValue(command);
+    if (state == StartupValue::Missing)
+        return true;
+    if (state != StartupValue::Present)
+        return false;
+    if (command == LauncherStartupCommand())
+        return true;
+    return SetLauncherStartup(true);
+}
+
+HWND OpenNativeLauncherSettings(const Settings& settings, std::vector<PluginInfo> plugins,
     std::function<const wchar_t*(const Settings&)> apply)
 {
     const auto state = new DialogState{ settings, std::move(apply), LauncherPalette(settings.theme),
@@ -1843,7 +1909,7 @@ HWND OpenLauncherSettings(const Settings& settings, std::vector<PluginInfo> plug
     return dialog;
 }
 
-void SelectLauncherSettingsTheme(HWND dialog, const std::wstring& theme)
+void SelectNativeLauncherSettingsTheme(HWND dialog, const std::wstring& theme)
 {
     const auto state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
     if (!state)
@@ -1852,7 +1918,7 @@ void SelectLauncherSettingsTheme(HWND dialog, const std::wstring& theme)
     ApplyDialogTheme(dialog, *state);
 }
 
-bool HandleLauncherSettingsInput(HWND dialog, MSG& message)
+bool HandleNativeLauncherSettingsInput(HWND dialog, MSG& message)
 {
     if (message.hwnd != dialog && !IsChild(dialog, message.hwnd))
         return false;
