@@ -436,9 +436,11 @@ bool SetStartup(bool enabled)
         command.c_str(), static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
+HWND SettingControl(HWND dialog, int id);
+
 void FillThemes(HWND dialog, const std::wstring& current, I18n::Language language)
 {
-    const HWND list = GetDlgItem(dialog, IDC_THEME);
+    const HWND list = SettingControl(dialog, IDC_THEME);
     SendMessageW(list, CB_RESETCONTENT, 0, 0);
     int selected = 0;
     for (const auto& name : ListThemes())
@@ -459,7 +461,7 @@ void FillThemes(HWND dialog, const std::wstring& current, I18n::Language languag
 std::wstring SelectedTheme(HWND dialog)
 {
     wchar_t name[256]{};
-    const HWND list = GetDlgItem(dialog, IDC_THEME);
+    const HWND list = SettingControl(dialog, IDC_THEME);
     const auto index = SendMessageW(list, CB_GETCURSEL, 0, 0);
     const auto builtin = SendMessageW(list, CB_GETITEMDATA, index, 0);
     if (builtin == 1 || builtin == 2)
@@ -476,7 +478,6 @@ struct DialogState
     std::function<const wchar_t*(const Settings&)> apply;
     Palette palette;
     I18n::Language language = I18n::Language::English;
-    int page{};
     std::vector<PluginInfo> plugins;
     std::vector<std::wstring> disabled;
     std::map<std::wstring, std::wstring, std::less<>> credentials;
@@ -487,13 +488,16 @@ struct DialogState
     std::map<std::wstring, std::wstring, std::less<>> keywords;
     int keywordRow = -1;
     int navigationRow{};
-    bool CredentialVisible() const { return page == 2 && credentialRow >= 0; }
+    bool CredentialVisible() const { return credentialRow >= 0; }
     COLORREF sidebar{};
     COLORREF card{};
     COLORREF control{};
     COLORREF surfaceColor{};
     bool glass{};
     bool translationSelected{};
+    HWND viewport{};
+    int scroll{};
+    ThemedScrollbar documentScrollbar;
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> surface{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> navigation{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> field{ nullptr, DeleteObject };
@@ -501,6 +505,30 @@ struct DialogState
 };
 
 constexpr UINT showSettingsDialog = WM_APP + 1;
+
+HWND SettingControl(HWND dialog, int id)
+{
+    const auto control = GetDlgItem(dialog, id);
+    return control ? control : GetDlgItem(GetDlgItem(dialog, IDC_SETTINGS_DOCUMENT), id);
+}
+
+LRESULT SendSetting(HWND dialog, int id, UINT message, WPARAM wp, LPARAM lp)
+{
+    return SendMessageW(SettingControl(dialog, id), message, wp, lp);
+}
+
+void SetSettingText(HWND dialog, int id, const wchar_t* text)
+{
+    SetWindowTextW(SettingControl(dialog, id), text);
+}
+
+UINT GetSettingText(HWND dialog, int id, wchar_t* text, int size)
+{
+    return GetWindowTextW(SettingControl(dialog, id), text, size);
+}
+
+void CheckSetting(HWND dialog, int id, UINT value) { SendSetting(dialog, id, BM_SETCHECK, value, 0); }
+LRESULT CheckedSetting(HWND dialog, int id) { return SendSetting(dialog, id, BM_GETCHECK, 0, 0); }
 
 void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstring& theme, Settings::Backdrop material)
 {
@@ -520,15 +548,15 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
         { IDCANCEL, &I18n::cancel }, { IDOK, &I18n::save }
     };
     for (const auto& [id, text] : captions)
-        SetDlgItemTextW(dialog, id, (*text)[language]);
-    const HWND pluginList = GetDlgItem(dialog, IDC_PLUGIN_LIST);
+        SetSettingText(dialog, id, (*text)[language]);
+    const HWND pluginList = SettingControl(dialog, IDC_PLUGIN_LIST);
     const auto selected = SendMessageW(pluginList, LB_GETCURSEL, 0, 0);
     SendMessageW(pluginList, LB_RESETCONTENT, 0, 0);
     for (const auto& plugin : state.plugins)
         SendMessageW(pluginList, LB_ADDSTRING, 0,
             reinterpret_cast<LPARAM>(plugin.names[static_cast<std::size_t>(language)].c_str()));
     SendMessageW(pluginList, LB_SETCURSEL, selected, 0);
-    const HWND navigation = GetDlgItem(dialog, IDC_SETTINGS_NAV);
+    const HWND navigation = SettingControl(dialog, IDC_SETTINGS_NAV);
     SendMessageW(navigation, LB_RESETCONTENT, 0, 0);
     for (const auto* text : { &I18n::appearance, &I18n::interaction, &I18n::plugins })
         SendMessageW(navigation, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>((*text)[language]));
@@ -537,7 +565,7 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
             reinterpret_cast<LPARAM>(plugin.names[static_cast<std::size_t>(language)].c_str()));
     SendMessageW(navigation, LB_SETCURSEL, state.navigationRow, 0);
     FillThemes(dialog, theme, language);
-    const HWND backdrop = GetDlgItem(dialog, IDC_BACKDROP);
+    const HWND backdrop = SettingControl(dialog, IDC_BACKDROP);
     SendMessageW(backdrop, CB_RESETCONTENT, 0, 0);
     for (const auto& text : backdropLabels)
         SendMessageW(backdrop, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text[language]));
@@ -550,7 +578,7 @@ void SavePluginCredential(HWND dialog, DialogState& state)
     if (state.keywordRow >= 0)
     {
         wchar_t value[17]{};
-        GetDlgItemTextW(dialog, IDC_PLUGIN_KEYWORD, value, static_cast<int>(std::size(value)));
+        GetSettingText(dialog, IDC_PLUGIN_KEYWORD, value, static_cast<int>(std::size(value)));
         const auto& plugin = state.plugins[state.keywordRow];
         if (!*value)
             state.keywords.erase(plugin.id);
@@ -561,7 +589,7 @@ void SavePluginCredential(HWND dialog, DialogState& state)
         return;
     const auto& id = state.plugins[state.credentialRow].id;
     wchar_t text[257]{};
-    GetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, text, static_cast<int>(std::size(text)));
+    GetSettingText(dialog, IDC_PLUGIN_CREDENTIAL_KEY, text, static_cast<int>(std::size(text)));
     const std::wstring_view raw(text);
     const auto first = raw.find_first_not_of(L" \t");
     if (first == raw.npos)
@@ -572,12 +600,12 @@ void SavePluginCredential(HWND dialog, DialogState& state)
 
 void ShowPluginCredential(HWND dialog, DialogState& state)
 {
-    const auto selected = SendDlgItemMessageW(dialog, IDC_PLUGIN_LIST, LB_GETCURSEL, 0, 0);
+    const auto selected = SendSetting(dialog, IDC_PLUGIN_LIST, LB_GETCURSEL, 0, 0);
     int row = -1;
-    if (state.page == 2 && selected >= 0 && static_cast<std::size_t>(selected) < state.plugins.size() &&
+    if (selected >= 0 && static_cast<std::size_t>(selected) < state.plugins.size() &&
         !state.plugins[selected].credentialLabel.empty())
         row = static_cast<int>(selected);
-    const int keywordRow = state.page == 2 && selected >= 0 &&
+    const int keywordRow = selected >= 0 &&
         static_cast<std::size_t>(selected) < state.plugins.size() ? static_cast<int>(selected) : -1;
     if (row != state.credentialRow || keywordRow != state.keywordRow)
     {
@@ -590,56 +618,197 @@ void ShowPluginCredential(HWND dialog, DialogState& state)
             auto keyword = saved == state.keywords.end() ? plugin.defaultPrefix : saved->second;
             if (keyword.ends_with(L' '))
                 keyword.pop_back();
-            SetDlgItemTextW(dialog, IDC_PLUGIN_KEYWORD, keyword.c_str());
+            SetSettingText(dialog, IDC_PLUGIN_KEYWORD, keyword.c_str());
         }
         state.credentialRow = row;
         if (row >= 0)
         {
             const auto& plugin = state.plugins[row];
             const auto credential = state.credentials.find(plugin.id);
-            SetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_LABEL, plugin.credentialLabel.c_str());
-            SetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, credential == state.credentials.end() ? L"" : credential->second.c_str());
+            SetSettingText(dialog, IDC_PLUGIN_CREDENTIAL_LABEL, plugin.credentialLabel.c_str());
+            SetSettingText(dialog, IDC_PLUGIN_CREDENTIAL_KEY, credential == state.credentials.end() ? L"" : credential->second.c_str());
         }
         else
-            SetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, L"");
+            SetSettingText(dialog, IDC_PLUGIN_CREDENTIAL_KEY, L"");
     }
     for (const int id : { IDC_PLUGIN_CREDENTIAL_LABEL, IDC_PLUGIN_CREDENTIAL_KEY })
-        ShowWindow(GetDlgItem(dialog, id), state.CredentialVisible() ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(SettingControl(dialog, id), state.CredentialVisible() ? SW_SHOWNA : SW_HIDE);
     for (const int id : { IDC_PLUGIN_KEYWORD_LABEL, IDC_PLUGIN_KEYWORD })
-        ShowWindow(GetDlgItem(dialog, id), state.keywordRow >= 0 ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(SettingControl(dialog, id), state.keywordRow >= 0 ? SW_SHOWNA : SW_HIDE);
+    const auto heading = SettingControl(dialog, IDC_PLUGIN_DETAIL);
+    if (keywordRow >= 0)
+        SetWindowTextW(heading, state.plugins[keywordRow].names[static_cast<std::size_t>(state.language)].c_str());
+    ShowWindow(heading, keywordRow >= 0 ? SW_SHOWNA : SW_HIDE);
     state.translationSelected = state.keywordRow >= 0 && state.plugins[state.keywordRow].id == L"translation";
     if (state.translationSelected)
-        ShowWindow(GetDlgItem(dialog, IDC_PLUGIN_CREDENTIAL_LABEL), SW_HIDE);
+        ShowWindow(SettingControl(dialog, IDC_PLUGIN_CREDENTIAL_LABEL), SW_HIDE);
     for (const int id : { IDC_TRANSLATION_PROVIDER_LABEL, IDC_TRANSLATION_PROVIDER })
-        ShowWindow(GetDlgItem(dialog, id), state.translationSelected ? SW_SHOWNA : SW_HIDE);
+        ShowWindow(SettingControl(dialog, id), state.translationSelected ? SW_SHOWNA : SW_HIDE);
     InvalidateRect(dialog, nullptr, FALSE);
+}
+
+struct DocumentControl { int id, x, y, width, height; };
+
+constexpr DocumentControl documentControls[]{
+    { IDC_APPEARANCE_HEADING, 20, 13, 313, 24 },
+    { IDC_THEME_LABEL, 20, 52, 292, 13 }, { IDC_THEME, 20, 77, 146, 101 },
+    { IDC_BACKDROP_LABEL, 20, 112, 292, 13 }, { IDC_BACKDROP, 20, 137, 146, 101 },
+    { IDC_THEME_FOLDER_LABEL, 20, 172, 292, 13 }, { IDC_THEMES_FOLDER, 20, 197, 146, 20 },
+    { IDC_LANGUAGE_LABEL, 20, 232, 292, 13 }, { IDC_LANGUAGE, 20, 257, 146, 116 },
+    { IDC_INTERACTION_HEADING, 20, 301, 313, 24 },
+    { IDC_HOTKEY_LABEL, 20, 340, 292, 13 }, { IDC_HOTKEY, 20, 365, 146, 20 },
+    { IDC_RESET_HOTKEY, 173, 365, 86, 20 },
+    { IDC_HIDE_ON_BLUR, 20, 397, 304, 35 }, { IDC_CLEAR_ON_HIDE, 20, 432, 304, 35 },
+    { IDC_SHOW_ICONS, 20, 467, 304, 35 }, { IDC_START_WITH_WINDOWS, 20, 502, 304, 35 },
+    { IDC_PLUGINS_HEADING, 20, 560, 313, 24 },
+    { IDC_PLUGIN_LIST, 20, 594, 304, 150 }, { IDC_NO_PLUGINS, 20, 595, 304, 20 },
+    { IDC_PLUGIN_DETAIL, 20, 762, 313, 23 },
+    { IDC_PLUGIN_KEYWORD_LABEL, 20, 799, 302, 12 }, { IDC_PLUGIN_KEYWORD, 25, 818, 136, 12 },
+    { IDC_TRANSLATION_PROVIDER_LABEL, 20, 842, 302, 12 }, { IDC_TRANSLATION_PROVIDER, 20, 857, 146, 58 },
+    { IDC_PLUGIN_CREDENTIAL_LABEL, 178, 842, 146, 12 }, { IDC_PLUGIN_CREDENTIAL_KEY, 183, 860, 136, 12 }
+};
+
+int SectionTop(HWND dialog, int section)
+{
+    constexpr int positions[]{ 0, 288, 547, 750 };
+    RECT coordinates{ 0, 0, 0, positions[std::clamp(section, 0, 3)] };
+    MapDialogRect(dialog, &coordinates);
+    return coordinates.bottom;
+}
+
+void PaintDocument(HWND viewport, HWND dialog, const DialogState& state, HDC dc);
+
+void ScrollDocument(HWND dialog, DialogState& state, int value)
+{
+    if (!state.viewport)
+        return;
+    RECT client{};
+    GetClientRect(state.viewport, &client);
+    const int limit = SectionTop(dialog, state.keywordRow >= 0 ? 3 : 2);
+    state.scroll = std::clamp(value, 0, limit);
+    SCROLLINFO info{ sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS, 0, limit + client.bottom - 1,
+        static_cast<UINT>(client.bottom), state.scroll };
+    state.documentScrollbar.SetDocumentRange(info);
+    auto batch = BeginDeferWindowPos(static_cast<int>(std::size(documentControls)));
+    for (const auto& layout : documentControls)
+    {
+        RECT size{ layout.x, layout.y, layout.width, layout.height };
+        MapDialogRect(dialog, &size);
+        const auto hwnd = SettingControl(dialog, layout.id);
+        if (batch)
+            batch = DeferWindowPos(batch, hwnd, nullptr, size.left, size.top - state.scroll,
+                size.right, size.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+        else
+            SetWindowPos(hwnd, nullptr, size.left, size.top - state.scroll, size.right, size.bottom,
+                SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (batch)
+        EndDeferWindowPos(batch);
+    InvalidateRect(state.viewport, nullptr, FALSE);
+    state.documentScrollbar.Refresh();
+    state.pluginScrollbar.Refresh();
+}
+
+LRESULT CALLBACK SettingsDocumentProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data)
+{
+    auto& state = *reinterpret_cast<DialogState*>(data);
+    const HWND dialog = GetParent(hwnd);
+    switch (message)
+    {
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, SettingsDocumentProc, id);
+        break;
+    case WM_COMMAND: case WM_NOTIFY: case WM_DRAWITEM: case WM_MEASUREITEM:
+    case WM_CTLCOLORSTATIC: case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORBTN:
+        return SendMessageW(dialog, message, wp, lp);
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+    {
+        PAINTSTRUCT paint{};
+        const auto dc = BeginPaint(hwnd, &paint);
+        PaintDocument(hwnd, dialog, state, dc);
+        EndPaint(hwnd, &paint);
+        return 0;
+    }
+    case WM_PRINTCLIENT:
+        PaintDocument(hwnd, dialog, state, reinterpret_cast<HDC>(wp));
+        return 0;
+    case WM_MOUSEWHEEL:
+        ScrollDocument(dialog, state, state.scroll - MulDiv(GET_WHEEL_DELTA_WPARAM(wp), 64, WHEEL_DELTA));
+        break;
+    case WM_VSCROLL:
+    {
+        RECT rect{};
+        GetClientRect(hwnd, &rect);
+        int target = state.scroll;
+        switch (LOWORD(wp))
+        {
+        case SB_LINEUP: target -= 32; break;
+        case SB_LINEDOWN: target += 32; break;
+        case SB_PAGEUP: target -= rect.bottom; break;
+        case SB_PAGEDOWN: target += rect.bottom; break;
+        case SB_THUMBPOSITION: case SB_THUMBTRACK: target = HIWORD(wp); break;
+        case SB_TOP: target = 0; break;
+        case SB_BOTTOM: target = INT_MAX; break;
+        }
+        ScrollDocument(dialog, state, target);
+        break;
+    }
+    default:
+        return DefSubclassProc(hwnd, message, wp, lp);
+    }
+    if (message == WM_MOUSEWHEEL || message == WM_VSCROLL)
+    {
+        int section = 0;
+        while (section < 2 && state.scroll >= SectionTop(dialog, section + 1) - 8)
+            ++section;
+        if (state.scroll >= SectionTop(dialog, 3) - 12 && state.keywordRow >= 0)
+            section = state.keywordRow + 3;
+        state.motion.Stop();
+        state.navigationRow = section;
+        SendSetting(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, section, 0);
+        InvalidateRect(SettingControl(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
+        return 0;
+    }
+    return DefSubclassProc(hwnd, message, wp, lp);
+}
+
+void InitializeSettingsDocument(HWND dialog, DialogState& state)
+{
+    RECT bounds{ 121, 17, 479, 254 };
+    MapDialogRect(dialog, &bounds);
+    state.viewport = CreateWindowExW(WS_EX_CONTROLPARENT, L"Static", nullptr,
+        WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, bounds.left, bounds.top,
+        bounds.right - bounds.left, bounds.bottom - bounds.top, dialog,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_SETTINGS_DOCUMENT)), GetModuleHandleW(nullptr), nullptr);
+    if (!state.viewport)
+        return;
+    SetWindowSubclass(state.viewport, SettingsDocumentProc, 10, reinterpret_cast<DWORD_PTR>(&state));
+    for (const auto& item : documentControls)
+    {
+        const auto control = SettingControl(dialog, item.id);
+        SetParent(control, state.viewport);
+        SetWindowLongPtrW(control, GWL_STYLE, GetWindowLongPtrW(control, GWL_STYLE) | WS_CLIPSIBLINGS);
+    }
+    state.documentScrollbar.Attach(state.viewport, true);
+    ScrollDocument(dialog, state, 0);
 }
 
 void ShowSettingsPage(HWND dialog, DialogState& state)
 {
-    state.navigationRow = std::max(0, static_cast<int>(SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0)));
-    state.page = std::min(2, state.navigationRow);
+    state.navigationRow = std::max(0, static_cast<int>(SendSetting(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0)));
     if (state.navigationRow >= 3)
-    {
-        const auto list = GetDlgItem(dialog, IDC_PLUGIN_LIST);
-        SendMessageW(list, LB_SETCURSEL, state.navigationRow - 3, 0);
-    }
-    for (const int id : { IDC_APPEARANCE_HEADING, IDC_LANGUAGE_LABEL, IDC_THEME_LABEL, IDC_BACKDROP_LABEL,
-             IDC_THEME_FOLDER_LABEL, IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER })
-        ShowWindow(GetDlgItem(dialog, id), state.page == 0 ? SW_SHOWNA : SW_HIDE);
-    for (const int id : { IDC_INTERACTION_HEADING, IDC_HOTKEY_LABEL, IDC_HOTKEY, IDC_RESET_HOTKEY,
-             IDC_HIDE_ON_BLUR, IDC_CLEAR_ON_HIDE, IDC_SHOW_ICONS, IDC_START_WITH_WINDOWS })
-        ShowWindow(GetDlgItem(dialog, id), state.page == 1 ? SW_SHOWNA : SW_HIDE);
-    ShowWindow(GetDlgItem(dialog, IDC_PLUGINS_HEADING), state.page == 2 ? SW_SHOWNA : SW_HIDE);
-    ShowWindow(GetDlgItem(dialog, IDC_PLUGIN_LIST), state.page == 2 && !state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
-    ShowWindow(GetDlgItem(dialog, IDC_NO_PLUGINS), state.page == 2 && state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
+        SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, state.navigationRow - 3, 0);
+    ShowWindow(SettingControl(dialog, IDC_PLUGIN_LIST), state.plugins.empty() ? SW_HIDE : SW_SHOWNA);
+    ShowWindow(SettingControl(dialog, IDC_NO_PLUGINS), state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
     ShowPluginCredential(dialog, state);
-    state.pluginScrollbar.Refresh();
+    ScrollDocument(dialog, state, SectionTop(dialog, state.navigationRow));
 }
 
 Settings::Backdrop SelectedBackdrop(HWND dialog)
 {
-    const auto index = SendDlgItemMessageW(dialog, IDC_BACKDROP, CB_GETCURSEL, 0, 0);
+    const auto index = SendSetting(dialog, IDC_BACKDROP, CB_GETCURSEL, 0, 0);
     return index >= 0 && index < static_cast<LRESULT>(std::size(backdropNames))
         ? static_cast<Settings::Backdrop>(index) : Settings::Backdrop::Solid;
 }
@@ -674,6 +843,7 @@ void ApplyDialogTheme(HWND dialog, DialogState& state)
     state.navigation.reset(CreateSolidBrush(state.sidebar));
     state.field.reset(CreateSolidBrush(state.control));
     state.pluginScrollbar.SetColors(state.surfaceColor, Drawing::Mix(state.surfaceColor, state.palette.text, 42));
+    state.documentScrollbar.SetColors(state.surfaceColor, Drawing::Mix(state.surfaceColor, state.palette.text, 42));
     const COLORREF caption = state.glass ? DWMWA_COLOR_DEFAULT : state.sidebar;
     DwmSetWindowAttribute(dialog, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
     DwmSetWindowAttribute(dialog, DWMWA_TEXT_COLOR, &state.palette.text, sizeof(COLORREF));
@@ -815,74 +985,61 @@ void PaintSettings(HWND dialog, const DialogState& state)
 {
     PAINTSTRUCT paint{};
     const HDC dc = BeginPaint(dialog, &paint);
-    RECT content{};
-    GetClientRect(dialog, &content);
-    if (state.glass)
-    {
-        FillRect(dc, &content, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        const int edge = MulDiv(2, GetDpiForWindow(dialog), 96);
-        InflateRect(&content, -edge, -edge);
-    }
-    FillRect(dc, &content, state.navigation.get());
-    const auto scale = [dialog](RECT bounds) { MapDialogRect(dialog, &bounds); return bounds; };
-    const auto dip = [dialog](int size) { return MulDiv(size, GetDpiForWindow(dialog), 96); };
-    const RECT panel = scale({ 125, 3, 491, 293 });
-    DrawSurface(dc, panel, state.surfaceColor, state.palette.divider, dip(20));
-
+    FillRect(dc, &paint.rcPaint, state.navigation.get());
     const int saved = SaveDC(dc);
     if (const auto font = SendMessageW(dialog, WM_GETFONT, 0, 0))
         SelectObject(dc, reinterpret_cast<HFONT>(font));
     SetBkMode(dc, TRANSPARENT);
-    const auto write = [&](const I18n::Text& text, RECT bounds, COLORREF color) {
-        bounds = scale(bounds);
-        SetTextColor(dc, color);
-        DrawTextW(dc, text[state.language], -1, &bounds, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    };
-    write(I18n::settingsNavLabel, { 18, 28, 112, 44 }, state.palette.subtitle);
-    const auto divider = state.palette.divider;
-    if (state.page == 2)
-    {
-        write(I18n::pluginIntro, { 152, 52, 466, 65 }, state.palette.subtitle);
-        if (state.keywordRow >= 0)
-            DrawSurface(dc, scale({ 358, 216, 466, 234 }), state.control,
-                GetFocus() == GetDlgItem(dialog, IDC_PLUGIN_KEYWORD) ? state.palette.selectionIndicator : state.palette.line, dip(8));
-        if (state.CredentialVisible())
-        {
-            const auto border = GetFocus() == GetDlgItem(dialog, IDC_PLUGIN_CREDENTIAL_KEY) ?
-                state.palette.selectionIndicator : state.palette.line;
-            DrawSurface(dc, scale({ 358, 236, 466, 254 }), state.control, border, dip(8));
-        }
-    }
-    else
-    {
-        const bool appearance = state.page == 0;
-        write(appearance ? I18n::appearanceIntro : I18n::interactionIntro,
-            { 152, 52, 466, 65 }, state.palette.subtitle);
-        write(appearance ? I18n::visualStyle : I18n::launcherBehavior,
-            { 152, 73, 466, 84 }, state.palette.text);
-        for (const int y : { 84, 118, 152, 186 })
-        {
-            if (!appearance && y != 84)
-                break;
-            auto line = scale({ 152, y, 466, y });
-            ++line.bottom;
-            FillSurface(dc, line, divider);
-        }
-        if (appearance)
-        {
-            const I18n::Text* descriptions[]{ &I18n::themeDetail, &I18n::backdropDetail, &I18n::themesDetail,
-                &I18n::languageDetail };
-            for (int row = 0; row < static_cast<int>(std::size(descriptions)); ++row)
-                write(*descriptions[row], { 152, 104 + row * 34, 351, 117 + row * 34 }, state.palette.subtitle);
-        }
-        else
-            write(I18n::hotkeyDetail, { 152, 104, 303, 117 }, state.palette.subtitle);
-    }
-    auto footer = scale({ 152, 257, 466, 257 });
+    SetTextColor(dc, state.palette.text);
+    RECT label{ 15, 23, 105, 43 };
+    MapDialogRect(dialog, &label);
+    DrawTextW(dc, I18n::settingsNavLabel[state.language], -1, &label, DT_SINGLELINE | DT_NOPREFIX);
+    RECT line{ 114, 17, 114, 254 };
+    MapDialogRect(dialog, &line);
+    ++line.right;
+    FillSurface(dc, line, state.palette.divider);
+    RECT footer{ 121, 257, 478, 257 };
+    MapDialogRect(dialog, &footer);
     ++footer.bottom;
-    FillSurface(dc, footer, divider);
+    FillSurface(dc, footer, state.palette.divider);
     RestoreDC(dc, saved);
     EndPaint(dialog, &paint);
+}
+
+void PaintDocument(HWND viewport, HWND dialog, const DialogState& state, HDC dc)
+{
+    RECT bounds{};
+    GetClientRect(viewport, &bounds);
+    FillRect(dc, &bounds, state.surface.get());
+    const int saved = SaveDC(dc);
+    SetBkMode(dc, TRANSPARENT);
+    if (const auto font = SendMessageW(dialog, WM_GETFONT, 0, 0))
+        SelectObject(dc, reinterpret_cast<HFONT>(font));
+    const auto scale = [&](RECT rect) {
+        MapDialogRect(dialog, &rect);
+        OffsetRect(&rect, 0, -state.scroll);
+        return rect;
+    };
+    const auto write = [&](const I18n::Text& text, int y) {
+        auto rect = scale({ 20, y, 324, y + 13 });
+        SetTextColor(dc, state.palette.subtitle);
+        DrawTextW(dc, text[state.language], -1, &rect, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    };
+    write(I18n::themeDetail, 64);
+    write(I18n::backdropDetail, 124);
+    write(I18n::themesDetail, 184);
+    write(I18n::languageDetail, 244);
+    write(I18n::hotkeyDetail, 352);
+    if (state.keywordRow >= 0)
+    {
+        const int radius = MulDiv(8, GetDpiForWindow(dialog), 96);
+        DrawSurface(dc, scale({ 20, 814, 166, 835 }), state.control,
+            GetFocus() == SettingControl(dialog, IDC_PLUGIN_KEYWORD) ? state.palette.selectionIndicator : state.palette.line, radius);
+        if (state.CredentialVisible())
+            DrawSurface(dc, scale({ 178, 856, 324, 877 }), state.control,
+                GetFocus() == SettingControl(dialog, IDC_PLUGIN_CREDENTIAL_KEY) ? state.palette.selectionIndicator : state.palette.line, radius);
+    }
+    RestoreDC(dc, saved);
 }
 
 void DrawNavigationItem(const DRAWITEMSTRUCT& item, const DialogState& state)
@@ -1136,29 +1293,30 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
         SetWindowLongPtrW(dialog, GWL_STYLE, GetWindowLongPtrW(dialog, GWL_STYLE) | WS_CLIPCHILDREN);
         state.language = settings.language;
-        SendDlgItemMessageW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, EM_SETLIMITTEXT, 256, 0);
-        SendDlgItemMessageW(dialog, IDC_PLUGIN_KEYWORD, EM_SETLIMITTEXT, 16, 0);
+        InitializeSettingsDocument(dialog, state);
+        SendSetting(dialog, IDC_PLUGIN_CREDENTIAL_KEY, EM_SETLIMITTEXT, 256, 0);
+        SendSetting(dialog, IDC_PLUGIN_KEYWORD, EM_SETLIMITTEXT, 16, 0);
         for (const auto* option : { L"MyMemory", L"DeepSeek" })
-            SendDlgItemMessageW(dialog, IDC_TRANSLATION_PROVIDER, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
-        SendDlgItemMessageW(dialog, IDC_TRANSLATION_PROVIDER, CB_SETCURSEL,
+            SendSetting(dialog, IDC_TRANSLATION_PROVIDER, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option));
+        SendSetting(dialog, IDC_TRANSLATION_PROVIDER, CB_SETCURSEL,
             !settings.useMyMemory && !settings.PluginCredential(L"translation").empty() ? 1 : 0, 0);
-        SendDlgItemMessageW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, EM_SETCUEBANNER, FALSE,
+        SendSetting(dialog, IDC_PLUGIN_CREDENTIAL_KEY, EM_SETCUEBANNER, FALSE,
             reinterpret_cast<LPARAM>(L"DeepSeek API key"));
         for (const auto& option : I18n::languages)
-            SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option.name));
-        SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_SETCURSEL, static_cast<WPARAM>(state.language), 0);
+            SendSetting(dialog, IDC_LANGUAGE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option.name));
+        SendSetting(dialog, IDC_LANGUAGE, CB_SETCURSEL, static_cast<WPARAM>(state.language), 0);
         ApplyDialogLanguage(dialog, state, settings.theme, settings.backdrop);
-        CheckDlgButton(dialog, IDC_HIDE_ON_BLUR, settings.hideOnBlur ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(dialog, IDC_CLEAR_ON_HIDE, settings.clearOnHide ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(dialog, IDC_SHOW_ICONS, settings.showIcons ? BST_CHECKED : BST_UNCHECKED);
+        CheckSetting(dialog, IDC_HIDE_ON_BLUR, settings.hideOnBlur ? BST_CHECKED : BST_UNCHECKED);
+        CheckSetting(dialog, IDC_CLEAR_ON_HIDE, settings.clearOnHide ? BST_CHECKED : BST_UNCHECKED);
+        CheckSetting(dialog, IDC_SHOW_ICONS, settings.showIcons ? BST_CHECKED : BST_UNCHECKED);
         UINT flags = 0;
         if (settings.hotkeyModifiers & MOD_ALT) flags |= HOTKEYF_ALT;
         if (settings.hotkeyModifiers & MOD_CONTROL) flags |= HOTKEYF_CONTROL;
         if (settings.hotkeyModifiers & MOD_SHIFT) flags |= HOTKEYF_SHIFT;
-        SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(settings.hotkeyKey, flags), 0);
+        SendSetting(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(settings.hotkeyKey, flags), 0);
         const auto startup = ReadStartup();
-        CheckDlgButton(dialog, IDC_START_WITH_WINDOWS, startup == ERROR_SUCCESS ? BST_CHECKED : BST_UNCHECKED);
-        EnableWindow(GetDlgItem(dialog, IDC_START_WITH_WINDOWS),
+        CheckSetting(dialog, IDC_START_WITH_WINDOWS, startup == ERROR_SUCCESS ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(SettingControl(dialog, IDC_START_WITH_WINDOWS),
             startup == ERROR_SUCCESS || startup == ERROR_FILE_NOT_FOUND);
         LOGFONTW font{};
         const auto original = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
@@ -1170,22 +1328,22 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             state.heading.reset(CreateFontIndirectW(&font));
             if (state.heading)
             {
-                for (const int id : { IDC_APPEARANCE_HEADING, IDC_INTERACTION_HEADING, IDC_PLUGINS_HEADING })
-                    SendDlgItemMessageW(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(state.heading.get()), FALSE);
+                for (const int id : { IDC_APPEARANCE_HEADING, IDC_INTERACTION_HEADING, IDC_PLUGINS_HEADING, IDC_PLUGIN_DETAIL })
+                    SendSetting(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(state.heading.get()), FALSE);
             }
         }
         ApplyDialogTheme(dialog, state);
-        state.pluginScrollbar.Attach(GetDlgItem(dialog, IDC_PLUGIN_LIST));
+        state.pluginScrollbar.Attach(SettingControl(dialog, IDC_PLUGIN_LIST));
         state.pluginScrollbar.SetColors(state.surfaceColor, Drawing::Mix(state.surfaceColor, state.palette.text, 42));
-        const HWND hotkey = GetDlgItem(dialog, IDC_HOTKEY);
+        const HWND hotkey = SettingControl(dialog, IDC_HOTKEY);
         SetWindowSubclass(hotkey, DrawHotkeyField, 1, reinterpret_cast<DWORD_PTR>(&state));
         SetWindowLongPtrW(hotkey, GWL_EXSTYLE, GetWindowLongPtrW(hotkey, GWL_EXSTYLE) &
             ~(WS_EX_CLIENTEDGE | WS_EX_STATICEDGE));
         SetWindowPos(hotkey, nullptr, 0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         for (const int id : { IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_TRANSLATION_PROVIDER })
-            SetWindowSubclass(GetDlgItem(dialog, id), DrawComboField, 1, reinterpret_cast<DWORD_PTR>(&state));
-        SetWindowSubclass(GetDlgItem(dialog, IDC_PLUGIN_LIST), PluginListProc, 1,
+            SetWindowSubclass(SettingControl(dialog, id), DrawComboField, 1, reinterpret_cast<DWORD_PTR>(&state));
+        SetWindowSubclass(SettingControl(dialog, IDC_PLUGIN_LIST), PluginListProc, 1,
             reinterpret_cast<DWORD_PTR>(&state));
         ShowSettingsPage(dialog, state);
         PostMessageW(dialog, showSettingsDialog, 0, 0);
@@ -1195,6 +1353,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     {
         if (!IsWindowVisible(dialog))
             SetWindowPos(dialog, HWND_TOP, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE);
+        if (const auto state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER)))
+            state->documentScrollbar.Refresh();
         return TRUE;
     }
     auto* visual = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
@@ -1212,6 +1372,9 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     {
         switch (message)
         {
+        case WM_MOUSEWHEEL:
+            SendMessageW(visual->viewport, WM_MOUSEWHEEL, wparam, lparam);
+            return TRUE;
         case WM_PAINT:
             PaintSettings(dialog, *visual);
             return TRUE;
@@ -1221,7 +1384,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             if (wparam == SettingsMotion::Timer)
             {
                 visual->motion.Tick();
-                InvalidateRect(GetDlgItem(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
+                InvalidateRect(SettingControl(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
                 return TRUE;
             }
             break;
@@ -1229,7 +1392,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             if (LOWORD(wparam) == WA_INACTIVE)
             {
                 visual->motion.Stop();
-                InvalidateRect(GetDlgItem(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
+                InvalidateRect(SettingControl(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
             }
             break;
         case WM_DESTROY:
@@ -1297,49 +1460,49 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     {
     case IDC_RESET_HOTKEY:
         if (HIWORD(wparam) == BN_CLICKED)
-            SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(VK_SPACE, HOTKEYF_ALT), 0);
+            SendSetting(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(VK_SPACE, HOTKEYF_ALT), 0);
         return TRUE;
     case IDC_PLUGIN_CREDENTIAL_KEY:
     case IDC_PLUGIN_KEYWORD:
         if (HIWORD(wparam) == EN_CHANGE)
-            SetDlgItemTextW(dialog, IDC_SETTINGS_ERROR, L"");
+            SetSettingText(dialog, IDC_SETTINGS_ERROR, L"");
         if (HIWORD(wparam) == EN_SETFOCUS || HIWORD(wparam) == EN_KILLFOCUS)
-            InvalidateRect(dialog, nullptr, FALSE);
+            InvalidateRect(visual->viewport, nullptr, FALSE);
         return TRUE;
     case IDOK:
     {
         auto& state = *reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
-        const auto hotkey = SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_GETHOTKEY, 0, 0);
+        const auto hotkey = SendSetting(dialog, IDC_HOTKEY, HKM_GETHOTKEY, 0, 0);
         const UINT key = LOBYTE(hotkey);
         const UINT flags = HIBYTE(hotkey);
         const UINT modifiers = ((flags & HOTKEYF_ALT) ? MOD_ALT : 0) |
             ((flags & HOTKEYF_CONTROL) ? MOD_CONTROL : 0) | ((flags & HOTKEYF_SHIFT) ? MOD_SHIFT : 0);
         if (!key || !modifiers || key == VK_F12)
         {
-            SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 1, 0);
+            SendSetting(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 1, 0);
             ShowSettingsPage(dialog, state);
             MessageBoxW(dialog, I18n::invalidHotkey[state.language],
                 L"ShiroLauncher", MB_OK | MB_ICONWARNING);
-            SetFocus(GetDlgItem(dialog, IDC_HOTKEY));
+            SetFocus(SettingControl(dialog, IDC_HOTKEY));
             return TRUE;
         }
         SavePluginCredential(dialog, state);
         Settings updated{
             SelectedTheme(dialog),
-            IsDlgButtonChecked(dialog, IDC_HIDE_ON_BLUR) == BST_CHECKED,
-            IsDlgButtonChecked(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
-            IsDlgButtonChecked(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
+            CheckedSetting(dialog, IDC_HIDE_ON_BLUR) == BST_CHECKED,
+            CheckedSetting(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
+            CheckedSetting(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
             modifiers, key, SelectedBackdrop(dialog), state.language, state.credentials, state.disabled, state.keywords,
-            SendDlgItemMessageW(dialog, IDC_TRANSLATION_PROVIDER, CB_GETCURSEL, 0, 0) == 0
+            SendSetting(dialog, IDC_TRANSLATION_PROVIDER, CB_GETCURSEL, 0, 0) == 0
         };
         if (!updated.useMyMemory && updated.PluginCredential(L"translation").empty())
         {
-            SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 2, 0);
+            SendSetting(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 2, 0);
             const auto translation = std::ranges::find(state.plugins, std::wstring(L"translation"), &PluginInfo::id);
             if (translation != state.plugins.end())
-                SendDlgItemMessageW(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, translation - state.plugins.begin(), 0);
+                SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, translation - state.plugins.begin(), 0);
             ShowSettingsPage(dialog, state);
-            SetDlgItemTextW(dialog, IDC_SETTINGS_ERROR, I18n::enterTranslationKey[state.language]);
+            SetSettingText(dialog, IDC_SETTINGS_ERROR, I18n::enterTranslationKey[state.language]);
             return TRUE;
         }
         for (std::size_t index = 0; index < state.plugins.size(); ++index)
@@ -1370,11 +1533,11 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             }
             if (!warning.empty())
             {
-                SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 2, 0);
-                SendDlgItemMessageW(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, index, 0);
+                SendSetting(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 2, 0);
+                SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, index, 0);
                 ShowSettingsPage(dialog, state);
-                SetFocus(GetDlgItem(dialog, IDC_PLUGIN_KEYWORD));
-                SetDlgItemTextW(dialog, IDC_SETTINGS_ERROR, warning.c_str());
+                SetFocus(SettingControl(dialog, IDC_PLUGIN_KEYWORD));
+                SetSettingText(dialog, IDC_SETTINGS_ERROR, warning.c_str());
                 return TRUE;
             }
         }
@@ -1384,10 +1547,10 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         }
         else
         {
-            const HWND startup = GetDlgItem(dialog, IDC_START_WITH_WINDOWS);
+            const HWND startup = SettingControl(dialog, IDC_START_WITH_WINDOWS);
             if (IsWindowEnabled(startup))
             {
-                const bool enabled = IsDlgButtonChecked(dialog, IDC_START_WITH_WINDOWS) == BST_CHECKED;
+                const bool enabled = CheckedSetting(dialog, IDC_START_WITH_WINDOWS) == BST_CHECKED;
                 const auto previous = ReadStartup();
                 if ((previous != ERROR_SUCCESS && previous != ERROR_FILE_NOT_FOUND) ||
                     (enabled != (previous == ERROR_SUCCESS) && !SetStartup(enabled)))
@@ -1405,21 +1568,22 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         return TRUE;
     case IDC_PLUGIN_LIST:
         if (HIWORD(wparam) == LBN_SELCHANGE)
+        {
             ShowPluginCredential(dialog, *visual);
+            ScrollDocument(dialog, *visual, SectionTop(dialog, 3));
+        }
         return TRUE;
     case IDC_SETTINGS_NAV:
         if (HIWORD(wparam) == LBN_SELCHANGE)
         {
-            const auto next = SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0);
+            const auto next = SendSetting(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0);
             if (next >= 0 && next != visual->navigationRow)
             {
                 visual->motion.Start(dialog, visual->navigationRow, static_cast<int>(next));
             }
-            SendMessageW(dialog, WM_SETREDRAW, FALSE, 0);
             ShowSettingsPage(dialog, *visual);
-            SendMessageW(dialog, WM_SETREDRAW, TRUE, 0);
             visual->pluginScrollbar.Refresh();
-            RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            InvalidateRect(SettingControl(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
         }
         return TRUE;
     case IDC_THEME:
@@ -1431,7 +1595,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     case IDC_LANGUAGE:
         if (HIWORD(wparam) == CBN_SELCHANGE)
         {
-            const auto choice = SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_GETCURSEL, 0, 0);
+            const auto choice = SendSetting(dialog, IDC_LANGUAGE, CB_GETCURSEL, 0, 0);
             if (choice >= 0 && choice < static_cast<LRESULT>(I18n::languages.size()))
             {
                 visual->language = static_cast<I18n::Language>(choice);
@@ -1463,7 +1627,7 @@ HWND OpenLauncherSettings(const Settings& settings, std::vector<PluginInfo> plug
     std::function<const wchar_t*(const Settings&)> apply)
 {
     const auto state = new DialogState{ settings, std::move(apply), LauncherPalette(settings.theme),
-        settings.language, 0, std::move(plugins), settings.disabledPlugins, settings.pluginCredentials };
+        settings.language, std::move(plugins), settings.disabledPlugins, settings.pluginCredentials };
     state->keywords = settings.pluginPrefixes;
     const HWND dialog = CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS), nullptr,
         SettingsDialog, reinterpret_cast<LPARAM>(state));
@@ -1481,4 +1645,44 @@ void SelectLauncherSettingsTheme(HWND dialog, const std::wstring& theme)
         return;
     FillThemes(dialog, theme, state->language);
     ApplyDialogTheme(dialog, *state);
+}
+
+bool HandleLauncherSettingsInput(HWND dialog, MSG& message)
+{
+    if (message.hwnd != dialog && !IsChild(dialog, message.hwnd))
+        return false;
+    const auto state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    if (!state)
+        return false;
+    if (message.message == WM_MOUSEWHEEL && state->viewport)
+    {
+        const POINT point{ GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam) };
+        RECT bounds{};
+        GetWindowRect(state->viewport, &bounds);
+        const auto target = GetFocus();
+        const bool dropdown = target && SendMessageW(target, CB_GETDROPPEDSTATE, 0, 0) == TRUE;
+        if (PtInRect(&bounds, point) && !dropdown)
+        {
+            SendMessageW(state->viewport, message.message, message.wParam, message.lParam);
+            return true;
+        }
+    }
+    const bool tab = message.message == WM_KEYDOWN && message.wParam == VK_TAB;
+    if (!IsDialogMessageW(dialog, &message))
+        return false;
+    if (tab && IsWindow(dialog))
+    {
+        const auto target = GetFocus();
+        if (IsChild(state->viewport, target))
+        {
+            RECT bounds{}, visible{};
+            GetWindowRect(target, &bounds);
+            GetWindowRect(state->viewport, &visible);
+            if (bounds.top < visible.top)
+                ScrollDocument(dialog, *state, state->scroll + bounds.top - visible.top);
+            else if (bounds.bottom > visible.bottom)
+                ScrollDocument(dialog, *state, state->scroll + bounds.bottom - visible.bottom);
+        }
+    }
+    return true;
 }

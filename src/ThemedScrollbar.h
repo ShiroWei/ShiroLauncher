@@ -9,13 +9,20 @@
 class ThemedScrollbar
 {
 public:
-    bool Attach(HWND target)
+    bool Attach(HWND target, bool document = false)
     {
         target_ = target;
-        bar_ = CreateWindowExW(0, L"Static", nullptr, WS_CHILD | SS_NOTIFY,
-            0, 0, 0, 0, GetParent(target), nullptr, GetModuleHandleW(nullptr), nullptr);
+        document_ = document;
+        bar_ = CreateWindowExW(0, L"Static", nullptr, WS_CHILD | WS_CLIPSIBLINGS | SS_NOTIFY,
+            0, 0, 0, 0, document ? target : GetParent(target), nullptr, GetModuleHandleW(nullptr), nullptr);
         return bar_ && SetWindowSubclass(bar_, BarProc, 1, reinterpret_cast<DWORD_PTR>(this)) &&
             SetWindowSubclass(target_, TargetProc, 2, reinterpret_cast<DWORD_PTR>(this));
+    }
+
+    void SetDocumentRange(const SCROLLINFO& scroll)
+    {
+        documentScroll_ = scroll;
+        Refresh();
     }
 
     void SetColors(COLORREF background, COLORREF thumb)
@@ -36,20 +43,30 @@ public:
         RECT bounds{}, client{};
         GetWindowRect(target_, &bounds);
         GetClientRect(target_, &client);
-        const int strip = bounds.right - bounds.left - client.right;
-        if (native_ || !IsWindowVisible(target_) || strip <= 0 || client.bottom < 16 ||
-            !GetScrollInfo(target_, SB_VERT, &scroll) || Range(scroll) <= 0)
+        const int strip = document_ ? MulDiv(14, GetDpiForWindow(target_), 96) : bounds.right - bounds.left - client.right;
+        if ((!document_ && native_) || !IsWindowVisible(target_) || strip <= 0 || client.bottom < 16 ||
+            !ReadScroll(scroll) || Range(scroll) <= 0)
         {
             ShowWindow(bar_, SW_HIDE);
             return;
         }
-        MapWindowPoints(nullptr, GetParent(bar_), reinterpret_cast<POINT*>(&bounds), 2);
-        SetWindowPos(bar_, HWND_TOP, bounds.right - strip, bounds.top, strip, client.bottom,
+        if (!document_)
+            MapWindowPoints(nullptr, GetParent(bar_), reinterpret_cast<POINT*>(&bounds), 2);
+        SetWindowPos(bar_, HWND_TOP, (document_ ? client.right : bounds.right) - strip,
+            document_ ? 0 : bounds.top, strip, client.bottom,
             SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(bar_, nullptr, FALSE);
     }
 
 private:
+    bool ReadScroll(SCROLLINFO& scroll) const
+    {
+        if (!document_)
+            return GetScrollInfo(target_, SB_VERT, &scroll) != FALSE;
+        scroll = documentScroll_;
+        return true;
+    }
+
     static int Range(const SCROLLINFO& info)
     {
         return std::max(0, info.nMax - info.nMin - std::max(0, static_cast<int>(info.nPage) - 1));
@@ -71,7 +88,7 @@ private:
         RECT bounds{};
         GetClientRect(bar_, &bounds);
         SCROLLINFO scroll{ sizeof(scroll), SIF_ALL };
-        if (!GetScrollInfo(target_, SB_VERT, &scroll) || !Range(scroll) || bounds.bottom < 16)
+        if (!ReadScroll(scroll) || !Range(scroll) || bounds.bottom < 16)
             return;
         const auto thumb = Thumb(bounds, scroll);
         const int travel = bounds.bottom - 6 - (thumb.bottom - thumb.top);
@@ -108,20 +125,22 @@ private:
         {
         case WM_ERASEBKGND: return 1;
         case WM_PAINT:
+        case WM_PRINTCLIENT:
         {
             PAINTSTRUCT paint{};
-            const auto dc = BeginPaint(hwnd, &paint);
+            const auto dc = message == WM_PAINT ? BeginPaint(hwnd, &paint) : reinterpret_cast<HDC>(wp);
             RECT bounds{};
             GetClientRect(hwnd, &bounds);
             SetDCBrushColor(dc, self->background_);
             FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
             SCROLLINFO scroll{ sizeof(scroll), SIF_ALL };
-            if (GetScrollInfo(self->target_, SB_VERT, &scroll) && Range(scroll) && bounds.bottom >= 16)
+            if (self->ReadScroll(scroll) && Range(scroll) && bounds.bottom >= 16)
             {
                 const auto thumb = self->Thumb(bounds, scroll);
                 Drawing::RoundedRect(dc, thumb, self->thumb_, self->thumb_, thumb.right - thumb.left);
             }
-            EndPaint(hwnd, &paint);
+            if (message == WM_PAINT)
+                EndPaint(hwnd, &paint);
             return 0;
         }
         case WM_LBUTTONDOWN:
@@ -129,7 +148,7 @@ private:
             RECT bounds{};
             GetClientRect(hwnd, &bounds);
             SCROLLINFO scroll{ sizeof(scroll), SIF_ALL };
-            if (!GetScrollInfo(self->target_, SB_VERT, &scroll) || !Range(scroll) || bounds.bottom < 16)
+            if (!self->ReadScroll(scroll) || !Range(scroll) || bounds.bottom < 16)
                 return 0;
             const auto thumb = self->Thumb(bounds, scroll);
             const int y = GET_Y_LPARAM(lp);
@@ -160,4 +179,6 @@ private:
     COLORREF background_{}, thumb_{};
     int dragOffset_{};
     bool native_{};
+    bool document_{};
+    SCROLLINFO documentScroll_{};
 };
