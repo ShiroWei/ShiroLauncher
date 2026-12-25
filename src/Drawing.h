@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include <dwmapi.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <algorithm>
@@ -65,5 +66,35 @@ inline void RoundedRect(HDC dc, const RECT& rect, COLORREF fill, COLORREF border
         if (fill != border)
             graphics.DrawRectangle(&pen, x, y, w, h);
     }
+}
+
+inline COLORREF Mix(COLORREF base, COLORREF tint, int percent)
+{
+    const auto channel = [percent](int from, int to) { return (from * (100 - percent) + to * percent) / 100; };
+    return RGB(channel(GetRValue(base), GetRValue(tint)), channel(GetGValue(base), GetGValue(tint)),
+        channel(GetBValue(base), GetBValue(tint)));
+}
+
+inline void ButtonSurface(HDC dc, RECT bounds, COLORREF background, COLORREF fill, COLORREF line, int radius)
+{
+    SetDCBrushColor(dc, background);
+    FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    RoundedRect(dc, bounds, fill, line, radius);
+}
+
+inline bool SetBackdrop(HWND window, DWM_SYSTEMBACKDROP_TYPE type, int extension = -1)
+{
+    HIGHCONTRASTW contrast{ sizeof(contrast) };
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+        (contrast.dwFlags & HCF_HIGHCONTRASTON))
+        type = DWMSBT_NONE;
+    const bool applied = SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type))) &&
+        type != DWMSBT_NONE;
+    const MARGINS margins = applied ? MARGINS{ extension, extension, extension, extension } : MARGINS{ 1, 1, 1, 1 };
+    if (SUCCEEDED(DwmExtendFrameIntoClientArea(window, &margins)))
+        return applied;
+    const DWM_SYSTEMBACKDROP_TYPE none = DWMSBT_NONE;
+    DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &none, sizeof(none));
+    return false;
 }
 }
