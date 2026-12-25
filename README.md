@@ -37,7 +37,7 @@
 
 **Search**
 
-<img src="docs/screenshots/result-menu.png" alt="Search Interface" width="208">
+<img src="docs/screenshots/search.png" alt="Search interface" width="520">
 
 **Translation**
 
