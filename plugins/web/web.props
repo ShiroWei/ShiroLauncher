@@ -1,0 +1,10 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PluginLibraries>Ole32.lib;Shell32.lib;Dwmapi.lib;Gdiplus.lib;Winhttp.lib</PluginLibraries>
+    <UsesWebView2>true</UsesWebView2>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="web\Plugin.cpp" />
+    <ClCompile Include="web\WebApps.cpp" />
+  </ItemGroup>
+</Project>

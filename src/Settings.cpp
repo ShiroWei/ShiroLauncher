@@ -1,4 +1,6 @@
 #include "Settings.h"
+#include "PluginIdentifier.h"
+#include <windowsx.h>
 #include "Drawing.h"
 #include "resource.h"
 #include <shellapi.h>
@@ -96,10 +98,10 @@ COLORREF ReadColor(const std::filesystem::path& file, const wchar_t* key, COLORR
     return RGB(rgb >> 16, (rgb >> 8) & 255, rgb & 255);
 }
 
-std::wstring ReadDeepSeekKey(const std::filesystem::path& file)
+std::wstring ReadCredential(const std::filesystem::path& file, const wchar_t* section, const wchar_t* key)
 {
     wchar_t encoded[4096]{};
-    GetPrivateProfileStringW(L"Launcher", L"DeepSeekKey", L"", encoded, static_cast<DWORD>(std::size(encoded)), file.c_str());
+    GetPrivateProfileStringW(section, key, L"", encoded, static_cast<DWORD>(std::size(encoded)), file.c_str());
     BYTE bytes[3072]{};
     DWORD count = sizeof(bytes);
     DATA_BLOB decoded{};
@@ -114,7 +116,7 @@ std::wstring ReadDeepSeekKey(const std::filesystem::path& file)
     return { reinterpret_cast<const wchar_t*>(decoded.pbData), decoded.cbData / sizeof(wchar_t) };
 }
 
-bool ProtectDeepSeekKey(std::wstring& key)
+bool ProtectCredential(std::wstring& key)
 {
     if (key.empty())
         return true;
@@ -203,6 +205,18 @@ Palette LauncherPalette(const std::wstring& theme)
     return palette;
 }
 
+const std::wstring& Settings::PluginCredential(std::wstring_view id) const
+{
+    static const std::wstring empty;
+    const auto found = pluginCredentials.find(id);
+    return found == pluginCredentials.end() ? empty : found->second;
+}
+
+bool Settings::PluginEnabled(std::wstring_view id) const
+{
+    return std::ranges::find(disabledPlugins, id) == disabledPlugins.end();
+}
+
 Settings LoadSettings()
 {
     Settings settings;
@@ -211,7 +225,35 @@ Settings LoadSettings()
     if (folder.empty())
         return settings;
     const auto file = folder / L"Settings.ini";
-    settings.deepSeekKey = ReadDeepSeekKey(file);
+    constexpr wchar_t credentialsSection[] = L"PluginCredentials";
+    std::vector<wchar_t> keys(32768);
+    GetPrivateProfileStringW(credentialsSection, nullptr, L"", keys.data(), static_cast<DWORD>(keys.size()), file.c_str());
+    for (const wchar_t* id = keys.data(); *id; id += std::char_traits<wchar_t>::length(id) + 1)
+    {
+        if (IsPluginIdentifier(id))
+            settings.pluginCredentials.emplace(id, ReadCredential(file, credentialsSection, id));
+    }
+    // Migrate the credential saved by versions that had built-in translation.
+    if (!settings.pluginCredentials.contains(L"translation"))
+    {
+        auto previous = ReadCredential(file, L"Launcher", L"DeepSeekKey");
+        if (!previous.empty())
+            settings.pluginCredentials.emplace(L"translation", std::move(previous));
+    }
+    std::vector<wchar_t> disabled(32768);
+    GetPrivateProfileStringW(L"Launcher", L"DisabledPlugins", L"", disabled.data(),
+        static_cast<DWORD>(disabled.size()), file.c_str());
+    std::wstring_view remaining(disabled.data());
+    while (!remaining.empty())
+    {
+        const auto comma = remaining.find(L',');
+        const auto id = remaining.substr(0, comma);
+        if (IsPluginIdentifier(id))
+            settings.disabledPlugins.emplace_back(id);
+        if (comma == remaining.npos)
+            break;
+        remaining.remove_prefix(comma + 1);
+    }
     const auto language = ReadValue(file, L"Launcher", L"Language");
     for (std::size_t i = 0; i < I18n::languages.size(); ++i)
         if (SameName(language, I18n::languages[i].tag))
@@ -245,9 +287,6 @@ Settings LoadSettings()
 
 bool SaveSettings(const Settings& settings)
 {
-    auto protectedKey = settings.deepSeekKey;
-    if (!ProtectDeepSeekKey(protectedKey))
-        return false;
     const auto folder = DataFolder();
     if (folder.empty())
         return false;
@@ -257,8 +296,15 @@ bool SaveSettings(const Settings& settings)
         return false;
     const auto file = folder / L"Settings.ini";
     const auto temporary = folder / (L"Settings-" + std::to_wstring(GetCurrentProcessId()) + L".tmp");
-    const std::wstring content = L"\uFEFF[Launcher]\r\nTheme=" + settings.theme +
-        L"\r\nDeepSeekKey=" + protectedKey +
+    std::wstring disabled;
+    for (const auto& id : settings.disabledPlugins)
+    {
+        if (!disabled.empty())
+            disabled += L',';
+        disabled += id;
+    }
+    std::wstring content = L"\uFEFF[Launcher]\r\nTheme=" + settings.theme +
+        L"\r\nDisabledPlugins=" + disabled +
         L"\r\nLanguage=" + I18n::languages[static_cast<std::size_t>(settings.language)].tag +
         L"\r\nBackdrop=" + backdropNames[static_cast<int>(settings.backdrop)] +
         L"\r\nHideOnBlur=" + (settings.hideOnBlur ? L"1" : L"0") +
@@ -266,6 +312,14 @@ bool SaveSettings(const Settings& settings)
         L"\r\nShowIcons=" + (settings.showIcons ? L"1" : L"0") +
         L"\r\nHotkeyModifiers=" + std::to_wstring(settings.hotkeyModifiers) +
         L"\r\nHotkeyKey=" + std::to_wstring(settings.hotkeyKey) + L"\r\n";
+    content += L"\r\n[PluginCredentials]\r\n";
+    for (const auto& [id, credential] : settings.pluginCredentials)
+    {
+        auto protectedValue = credential;
+        if (!ProtectCredential(protectedValue))
+            return false;
+        content += id + L"=" + protectedValue + L"\r\n";
+    }
     std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
     stream.write(reinterpret_cast<const char*>(content.data()),
         static_cast<std::streamsize>(content.size() * sizeof(wchar_t)));
@@ -347,7 +401,12 @@ struct DialogState
     const std::function<const wchar_t*(const Settings&)>& apply;
     Palette palette;
     I18n::Language language = I18n::Language::English;
-    bool appearance = true;
+    int page{};
+    const std::vector<PluginInfo>& plugins;
+    std::vector<std::wstring> disabled;
+    std::map<std::wstring, std::wstring, std::less<>> credentials;
+    int credentialRow = -1;
+    bool CredentialVisible() const { return page == 2 && credentialRow >= 0; }
     COLORREF sidebar{};
     COLORREF card{};
     COLORREF control{};
@@ -370,18 +429,25 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
         { IDC_LANGUAGE_LABEL, &I18n::languageLabel }, { IDC_THEME_LABEL, &I18n::theme },
         { IDC_BACKDROP_LABEL, &I18n::material }, { IDC_THEME_FOLDER_LABEL, &I18n::customThemes },
         { IDC_THEMES_FOLDER, &I18n::openFolder }, { IDC_HOTKEY_LABEL, &I18n::hotkey },
-        { IDC_DEEPSEEK_LABEL, &I18n::deepSeekKey },
+        { IDC_PLUGINS_HEADING, &I18n::plugins }, { IDC_NO_PLUGINS, &I18n::noPlugins },
         { IDC_HIDE_ON_BLUR, &I18n::hideOnBlur }, { IDC_CLEAR_ON_HIDE, &I18n::clearOnHide },
         { IDC_SHOW_ICONS, &I18n::showIcons }, { IDC_START_WITH_WINDOWS, &I18n::startup },
         { IDCANCEL, &I18n::cancel }, { IDOK, &I18n::save }
     };
     for (const auto& [id, text] : captions)
         SetDlgItemTextW(dialog, id, (*text)[language]);
+    const HWND pluginList = GetDlgItem(dialog, IDC_PLUGIN_LIST);
+    const auto selected = SendMessageW(pluginList, LB_GETCURSEL, 0, 0);
+    SendMessageW(pluginList, LB_RESETCONTENT, 0, 0);
+    for (const auto& plugin : state.plugins)
+        SendMessageW(pluginList, LB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(plugin.names[static_cast<std::size_t>(language)].c_str()));
+    SendMessageW(pluginList, LB_SETCURSEL, selected, 0);
     const HWND navigation = GetDlgItem(dialog, IDC_SETTINGS_NAV);
     SendMessageW(navigation, LB_RESETCONTENT, 0, 0);
-    for (const auto* text : { &I18n::appearance, &I18n::interaction })
+    for (const auto* text : { &I18n::appearance, &I18n::interaction, &I18n::plugins })
         SendMessageW(navigation, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>((*text)[language]));
-    SendMessageW(navigation, LB_SETCURSEL, state.appearance ? 0 : 1, 0);
+    SendMessageW(navigation, LB_SETCURSEL, state.page, 0);
     FillThemes(dialog, theme, language);
     const HWND backdrop = GetDlgItem(dialog, IDC_BACKDROP);
     SendMessageW(backdrop, CB_RESETCONTENT, 0, 0);
@@ -391,17 +457,60 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
     RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 
+void SavePluginCredential(HWND dialog, DialogState& state)
+{
+    if (state.credentialRow < 0)
+        return;
+    const auto& id = state.plugins[state.credentialRow].id;
+    wchar_t text[257]{};
+    GetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, text, static_cast<int>(std::size(text)));
+    const std::wstring_view raw(text);
+    const auto first = raw.find_first_not_of(L" \t");
+    if (first == raw.npos)
+        state.credentials.erase(id);
+    else
+        state.credentials[id] = raw.substr(first, raw.find_last_not_of(L" \t") - first + 1);
+}
+
+void ShowPluginCredential(HWND dialog, DialogState& state)
+{
+    const auto selected = SendDlgItemMessageW(dialog, IDC_PLUGIN_LIST, LB_GETCURSEL, 0, 0);
+    int row = -1;
+    if (state.page == 2 && selected >= 0 && static_cast<std::size_t>(selected) < state.plugins.size() &&
+        !state.plugins[selected].credentialLabel.empty())
+        row = static_cast<int>(selected);
+    if (row != state.credentialRow)
+    {
+        SavePluginCredential(dialog, state);
+        state.credentialRow = row;
+        if (row >= 0)
+        {
+            const auto& plugin = state.plugins[row];
+            const auto credential = state.credentials.find(plugin.id);
+            SetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_LABEL, plugin.credentialLabel.c_str());
+            SetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, credential == state.credentials.end() ? L"" : credential->second.c_str());
+        }
+        else
+            SetDlgItemTextW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, L"");
+    }
+    for (const int id : { IDC_PLUGIN_CREDENTIAL_LABEL, IDC_PLUGIN_CREDENTIAL_KEY })
+        ShowWindow(GetDlgItem(dialog, id), state.CredentialVisible() ? SW_SHOWNA : SW_HIDE);
+    InvalidateRect(dialog, nullptr, FALSE);
+}
+
 void ShowSettingsPage(HWND dialog, DialogState& state)
 {
-    state.appearance = SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0) != 1;
+    state.page = static_cast<int>(SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0));
     for (const int id : { IDC_APPEARANCE_HEADING, IDC_LANGUAGE_LABEL, IDC_THEME_LABEL, IDC_BACKDROP_LABEL,
-             IDC_THEME_FOLDER_LABEL, IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER,
-             IDC_DEEPSEEK_LABEL, IDC_DEEPSEEK_KEY })
-        ShowWindow(GetDlgItem(dialog, id), state.appearance ? SW_SHOWNA : SW_HIDE);
+             IDC_THEME_FOLDER_LABEL, IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER })
+        ShowWindow(GetDlgItem(dialog, id), state.page == 0 ? SW_SHOWNA : SW_HIDE);
     for (const int id : { IDC_INTERACTION_HEADING, IDC_HOTKEY_LABEL, IDC_HOTKEY,
              IDC_HIDE_ON_BLUR, IDC_CLEAR_ON_HIDE, IDC_SHOW_ICONS, IDC_START_WITH_WINDOWS })
-        ShowWindow(GetDlgItem(dialog, id), state.appearance ? SW_HIDE : SW_SHOWNA);
-    InvalidateRect(dialog, nullptr, FALSE);
+        ShowWindow(GetDlgItem(dialog, id), state.page == 1 ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(GetDlgItem(dialog, IDC_PLUGINS_HEADING), state.page == 2 ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(GetDlgItem(dialog, IDC_PLUGIN_LIST), state.page == 2 && !state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(GetDlgItem(dialog, IDC_NO_PLUGINS), state.page == 2 && state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
+    ShowPluginCredential(dialog, state);
 }
 
 Settings::Backdrop SelectedBackdrop(HWND dialog)
@@ -602,31 +711,43 @@ void PaintSettings(HWND dialog, const DialogState& state)
         DrawTextW(dc, text[state.language], -1, &bounds, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     };
     write(I18n::settingsNavLabel, { 18, 28, 112, 44 }, state.palette.subtitle);
-    write(state.appearance ? I18n::appearanceIntro : I18n::interactionIntro,
-        { 152, 52, 466, 65 }, state.palette.subtitle);
-    write(state.appearance ? I18n::visualStyle : I18n::launcherBehavior,
-        { 152, 73, 466, 84 }, state.palette.text);
     const auto divider = state.palette.divider;
-    for (const int y : { 84, 118, 152, 186, 220 })
+    if (state.page == 2)
     {
-        if (!state.appearance && y != 84)
-            break;
-        auto line = scale({ 152, y, 466, y });
-        ++line.bottom;
-        FillSurface(dc, line, divider);
-    }
-    if (state.appearance)
-    {
-        const I18n::Text* descriptions[]{ &I18n::themeDetail, &I18n::backdropDetail, &I18n::themesDetail,
-            &I18n::languageDetail, &I18n::deepSeekDetail };
-        for (int row = 0; row < static_cast<int>(std::size(descriptions)); ++row)
-            write(*descriptions[row], { 152, 104 + row * 34, 351, 117 + row * 34 }, state.palette.subtitle);
-        const auto border = GetFocus() == GetDlgItem(dialog, IDC_DEEPSEEK_KEY) ?
-            state.palette.selectionIndicator : state.palette.line;
-        DrawSurface(dc, scale({ 358, 227, 466, 245 }), state.control, border, dip(8));
+        write(I18n::pluginIntro, { 152, 52, 466, 65 }, state.palette.subtitle);
+        if (state.CredentialVisible())
+        {
+            const auto border = GetFocus() == GetDlgItem(dialog, IDC_PLUGIN_CREDENTIAL_KEY) ?
+                state.palette.selectionIndicator : state.palette.line;
+            DrawSurface(dc, scale({ 358, 227, 466, 245 }), state.control, border, dip(8));
+            write(I18n::credentialDetail, { 152, 244, 351, 256 }, state.palette.subtitle);
+        }
     }
     else
-        write(I18n::hotkeyDetail, { 152, 104, 351, 117 }, state.palette.subtitle);
+    {
+        const bool appearance = state.page == 0;
+        write(appearance ? I18n::appearanceIntro : I18n::interactionIntro,
+            { 152, 52, 466, 65 }, state.palette.subtitle);
+        write(appearance ? I18n::visualStyle : I18n::launcherBehavior,
+            { 152, 73, 466, 84 }, state.palette.text);
+        for (const int y : { 84, 118, 152, 186 })
+        {
+            if (!appearance && y != 84)
+                break;
+            auto line = scale({ 152, y, 466, y });
+            ++line.bottom;
+            FillSurface(dc, line, divider);
+        }
+        if (appearance)
+        {
+            const I18n::Text* descriptions[]{ &I18n::themeDetail, &I18n::backdropDetail, &I18n::themesDetail,
+                &I18n::languageDetail };
+            for (int row = 0; row < static_cast<int>(std::size(descriptions)); ++row)
+                write(*descriptions[row], { 152, 104 + row * 34, 351, 117 + row * 34 }, state.palette.subtitle);
+        }
+        else
+            write(I18n::hotkeyDetail, { 152, 104, 351, 117 }, state.palette.subtitle);
+    }
     auto footer = scale({ 152, 257, 466, 257 });
     ++footer.bottom;
     FillSurface(dc, footer, divider);
@@ -655,16 +776,94 @@ void DrawNavigationItem(const DRAWITEMSTRUCT& item, const DialogState& state)
         const RECT marker{ row.left + dip(4), center - dip(7), row.left + dip(7), center + dip(7) };
         DrawSurface(dc, marker, palette.selectionIndicator, palette.selectionIndicator, dip(3));
     }
-    if (item.itemID < 2)
+    if (item.itemID < 3)
     {
         RECT text = row;
         text.left += dip(15);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, active ? palette.selectedText : palette.text);
-        DrawTextW(dc, (item.itemID == 0 ? I18n::appearance : I18n::interaction)[state.language], -1, &text,
+        DrawTextW(dc, (item.itemID == 0 ? I18n::appearance : item.itemID == 1 ? I18n::interaction : I18n::plugins)[state.language], -1, &text,
             DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
     }
     RestoreDC(dc, saved);
+}
+
+void TogglePlugin(HWND list, int row, DialogState& state)
+{
+    if (row < 0 || static_cast<std::size_t>(row) >= state.plugins.size())
+        return;
+    const auto& id = state.plugins[row].id;
+    const auto disabled = std::ranges::find(state.disabled, id);
+    if (disabled == state.disabled.end())
+        state.disabled.push_back(id);
+    else
+        state.disabled.erase(disabled);
+    InvalidateRect(list, nullptr, FALSE);
+}
+
+LRESULT CALLBACK PluginListProc(HWND list, UINT message, WPARAM wparam, LPARAM lparam,
+    UINT_PTR subclass, DWORD_PTR reference)
+{
+    auto& state = *reinterpret_cast<DialogState*>(reference);
+    if (message == WM_KEYDOWN && wparam == VK_SPACE)
+    {
+        if (!(lparam & (1L << 30)))
+            TogglePlugin(list, static_cast<int>(SendMessageW(list, LB_GETCURSEL, 0, 0)), state);
+        return 0;
+    }
+    if (message == WM_CHAR && wparam == VK_SPACE)
+        return 0;
+    if (message == WM_LBUTTONUP)
+    {
+        RECT client{};
+        GetClientRect(list, &client);
+        const auto hit = SendMessageW(list, LB_ITEMFROMPOINT, 0, lparam);
+        if (!HIWORD(hit) && GET_X_LPARAM(lparam) >= client.right - MulDiv(86, GetDpiForWindow(list), 96))
+            TogglePlugin(list, LOWORD(hit), state);
+    }
+    if (message == WM_NCDESTROY)
+        RemoveWindowSubclass(list, PluginListProc, subclass);
+    return DefSubclassProc(list, message, wparam, lparam);
+}
+
+void DrawPluginRow(const DRAWITEMSTRUCT& item, const DialogState& state)
+{
+    FillSurface(item.hDC, item.rcItem, state.surfaceColor);
+    if (item.itemID >= state.plugins.size())
+        return;
+    const auto& plugin = state.plugins[item.itemID];
+    const auto& name = plugin.names[static_cast<std::size_t>(state.language)];
+    const bool enabled = std::ranges::find(state.disabled, plugin.id) == state.disabled.end();
+    const bool selected = (item.itemState & ODS_SELECTED) != 0;
+    const bool focused = (item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT);
+    const auto& palette = state.palette;
+    const UINT dpi = GetDpiForWindow(item.hwndItem);
+    const auto dip = [dpi](int size) { return MulDiv(size, dpi, 96); };
+    const int saved = SaveDC(item.hDC);
+    RECT card = item.rcItem;
+    InflateRect(&card, -dip(2), -dip(2));
+    DrawSurface(item.hDC, card, selected ? palette.selection : state.card,
+        focused ? palette.selectionIndicator : palette.divider, dip(10));
+    SetBkMode(item.hDC, TRANSPARENT);
+    const int center = (card.top + card.bottom) / 2;
+    RECT title{ card.left + dip(12), card.top + dip(3), card.right - dip(97), center + dip(2) };
+    RECT meta{ title.left, center + dip(2), title.right, card.bottom - dip(3) };
+    constexpr UINT flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX;
+    SetTextColor(item.hDC, selected ? palette.selectedText : palette.text);
+    DrawTextW(item.hDC, name.c_str(), -1, &title, flags);
+    SetTextColor(item.hDC, palette.subtitle);
+    const auto details = L"v" + plugin.version + L"  ·  " + plugin.author + L"  ·  " + plugin.date;
+    DrawTextW(item.hDC, details.c_str(), -1, &meta, flags);
+    RECT track{ card.right - dip(49), center - dip(9), card.right - dip(12), center + dip(9) };
+    const auto trackColor = enabled ? palette.selectionIndicator : state.control;
+    DrawSurface(item.hDC, track, trackColor, enabled ? trackColor : palette.line, dip(18));
+    const int knobLeft = enabled ? track.right - dip(15) : track.left + dip(4);
+    const RECT knob{ knobLeft, center - dip(5), knobLeft + dip(10), center + dip(5) };
+    const auto knobColor = enabled ? palette.background : palette.subtitle;
+    DrawSurface(item.hDC, knob, knobColor, knobColor, dip(10));
+    RECT label{ card.right - dip(94), card.top, track.left - dip(7), card.bottom };
+    DrawTextW(item.hDC, (enabled ? I18n::pluginOn : I18n::pluginOff)[state.language], -1, &label, flags | DT_RIGHT);
+    RestoreDC(item.hDC, saved);
 }
 
 void DrawSettingsItem(const DRAWITEMSTRUCT& item, const DialogState& state)
@@ -796,8 +995,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         const auto& settings = state.settings;
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
         state.language = settings.language;
-        SendDlgItemMessageW(dialog, IDC_DEEPSEEK_KEY, EM_SETLIMITTEXT, 256, 0);
-        SetDlgItemTextW(dialog, IDC_DEEPSEEK_KEY, settings.deepSeekKey.c_str());
+        SendDlgItemMessageW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, EM_SETLIMITTEXT, 256, 0);
         for (const auto& option : I18n::languages)
             SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option.name));
         SendDlgItemMessageW(dialog, IDC_LANGUAGE, CB_SETCURSEL, static_cast<WPARAM>(state.language), 0);
@@ -824,7 +1022,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             state.heading.reset(CreateFontIndirectW(&font));
             if (state.heading)
             {
-                for (const int id : { IDC_APPEARANCE_HEADING, IDC_INTERACTION_HEADING })
+                for (const int id : { IDC_APPEARANCE_HEADING, IDC_INTERACTION_HEADING, IDC_PLUGINS_HEADING })
                     SendDlgItemMessageW(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(state.heading.get()), FALSE);
             }
         }
@@ -837,6 +1035,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         for (const int id : { IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP })
             SetWindowSubclass(GetDlgItem(dialog, id), DrawComboField, 1, reinterpret_cast<DWORD_PTR>(&state));
+        SetWindowSubclass(GetDlgItem(dialog, IDC_PLUGIN_LIST), PluginListProc, 1,
+            reinterpret_cast<DWORD_PTR>(&state));
         ShowSettingsPage(dialog, state);
         PostMessageW(dialog, showSettingsDialog, 0, 0);
         return TRUE;
@@ -849,10 +1049,11 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     }
     auto* visual = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
     if (message == WM_MEASUREITEM &&
-        (wparam == IDC_LANGUAGE || wparam == IDC_THEME || wparam == IDC_BACKDROP || wparam == IDC_SETTINGS_NAV))
+        (wparam == IDC_LANGUAGE || wparam == IDC_THEME || wparam == IDC_BACKDROP ||
+            wparam == IDC_SETTINGS_NAV || wparam == IDC_PLUGIN_LIST))
     {
         auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
-        RECT size{ 0, 0, 0, wparam == IDC_SETTINGS_NAV ? 24 : 16 };
+        RECT size{ 0, 0, 0, wparam == IDC_PLUGIN_LIST ? 24 : wparam == IDC_SETTINGS_NAV ? 24 : 16 };
         MapDialogRect(dialog, &size);
         item.itemHeight = static_cast<UINT>(size.bottom);
         return TRUE;
@@ -883,15 +1084,21 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             const int id = GetDlgCtrlID(control);
             if (id == IDC_SETTINGS_NAV)
                 return reinterpret_cast<INT_PTR>(visual->navigation.get());
-            const bool keyEdit = id == IDC_DEEPSEEK_KEY;
+            const bool keyEdit = id == IDC_PLUGIN_CREDENTIAL_KEY;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, visual->palette.text);
             SetBkColor(dc, keyEdit ? visual->control : visual->surfaceColor);
             return reinterpret_cast<INT_PTR>(keyEdit ? visual->field.get() : visual->surface.get());
         }
         case WM_DRAWITEM:
-            DrawSettingsItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lparam), *visual);
+        {
+            const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lparam);
+            if (item.CtlID == IDC_PLUGIN_LIST)
+                DrawPluginRow(item, *visual);
+            else
+                DrawSettingsItem(item, *visual);
             return TRUE;
+        }
         case WM_NOTIFY:
         {
             const auto& header = *reinterpret_cast<const NMHDR*>(lparam);
@@ -912,7 +1119,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 
     switch (LOWORD(wparam))
     {
-    case IDC_DEEPSEEK_KEY:
+    case IDC_PLUGIN_CREDENTIAL_KEY:
         if (HIWORD(wparam) == EN_SETFOCUS || HIWORD(wparam) == EN_KILLFOCUS)
             InvalidateRect(dialog, nullptr, FALSE);
         return TRUE;
@@ -933,18 +1140,13 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             SetFocus(GetDlgItem(dialog, IDC_HOTKEY));
             return TRUE;
         }
-        wchar_t keyText[257]{};
-        GetDlgItemTextW(dialog, IDC_DEEPSEEK_KEY, keyText, static_cast<int>(std::size(keyText)));
-        const std::wstring_view rawKey(keyText);
-        const auto first = rawKey.find_first_not_of(L" \t");
-        const auto apiKey = first == std::wstring_view::npos ? std::wstring{} :
-            std::wstring(rawKey.substr(first, rawKey.find_last_not_of(L" \t") - first + 1));
+        SavePluginCredential(dialog, state);
         Settings updated{
             SelectedTheme(dialog),
             IsDlgButtonChecked(dialog, IDC_HIDE_ON_BLUR) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
             IsDlgButtonChecked(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
-            modifiers, key, SelectedBackdrop(dialog), state.language, apiKey
+            modifiers, key, SelectedBackdrop(dialog), state.language, state.credentials, state.disabled
         };
         if (const auto error = state.apply(updated))
         {
@@ -970,6 +1172,10 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     }
     case IDCANCEL:
         EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    case IDC_PLUGIN_LIST:
+        if (HIWORD(wparam) == LBN_SELCHANGE)
+            ShowPluginCredential(dialog, *visual);
         return TRUE;
     case IDC_SETTINGS_NAV:
         if (HIWORD(wparam) == LBN_SELCHANGE)
@@ -1012,10 +1218,11 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 }
 }
 
-bool EditLauncherSettings(HWND owner, const Settings& settings,
+bool EditLauncherSettings(HWND owner, const Settings& settings, const std::vector<PluginInfo>& plugins,
     const std::function<const wchar_t*(const Settings&)>& apply)
 {
-    DialogState state{ settings, apply, LauncherPalette(settings.theme) };
+    DialogState state{ settings, apply, LauncherPalette(settings.theme), settings.language, 0,
+        plugins, settings.disabledPlugins, settings.pluginCredentials };
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS), owner,
         SettingsDialog, reinterpret_cast<LPARAM>(&state)) == IDOK;
 }
