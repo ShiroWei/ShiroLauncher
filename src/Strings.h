@@ -155,5 +155,18 @@ inline constexpr Text queryFailed{ L"Unable to start search", L"无法开始搜�
 inline constexpr Text noResults{ L"No results", L"没有结果", L"沒有結果", L"結果なし", L"결과 없음" };
 inline constexpr Text copyResult{ L"Copy result", L"复制结果", L"複製結果", L"結果をコピー", L"결과 복사" };
 inline constexpr Text pluginOn{ L"On", L"开启", L"開啟", L"オン", L"켜짐" };
+inline constexpr Text pluginKeyword{ L"Keyword (blank uses the default)", L"唤醒词（留空使用默认值）", L"喚醒詞（留空使用預設值）" };
+inline constexpr Text translationProvider{ L"Translation provider", L"翻译服务", L"翻譯服務" };
+inline constexpr Text enterTranslationKey{ L"Enter a DeepSeek API key or choose MyMemory.", L"请填写 DeepSeek API 密钥，或选择 MyMemory。", L"請填寫 DeepSeek API 金鑰，或選擇 MyMemory。" };
+inline constexpr Text invalidKeyword{ L"Use up to 16 letters, digits or hyphens, or the single character =.", L"请使用最多 16 个英文字母、数字或连字符，也可单独用 =。", L"請使用最多 16 個英文字母、數字或連字號，也可單獨使用 =。" };
+inline constexpr Text keywordInUse{ L"Two plugins use this keyword", L"两个插件使用了相同的唤醒词", L"兩個外掛程式使用了相同的喚醒詞" };
+inline constexpr Text commandSettings{ L"Settings", L"打开设置", L"開啟設定" };
+inline constexpr Text commandTheme{ L"Settings · Theme", L"设置 · 主题", L"設定 · 佈景主題" };
+inline constexpr Text commandPlugins{ L"Settings · Plugins", L"设置 · 插件", L"設定 · 外掛程式" };
+inline constexpr Text commandThemeChange{ L"Switch theme", L"切换主题", L"切換佈景主題" };
+inline constexpr Text commandShutdown{ L"System · Shut down", L"系统 · 关机", L"系統 · 關機" };
+inline constexpr Text commandRestart{ L"System · Restart", L"系统 · 重启", L"系統 · 重新啟動" };
+inline constexpr Text confirmShutdown{ L"Shut down Windows now?", L"现在关闭 Windows？", L"現在關閉 Windows？" };
+inline constexpr Text confirmRestart{ L"Restart Windows now?", L"现在重启 Windows？", L"現在重新啟動 Windows？" };
 inline constexpr Text pluginOff{ L"Off", L"关闭", L"關閉", L"オフ", L"꺼짐" };
 }

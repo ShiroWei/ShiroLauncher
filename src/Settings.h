@@ -35,6 +35,7 @@ struct PluginInfo
     std::wstring id;
     std::array<std::wstring, 5> names;
     std::wstring version, author, date, credentialLabel;
+    std::wstring defaultPrefix;
 };
 
 struct Settings
@@ -51,7 +52,10 @@ struct Settings
     I18n::Language language = I18n::Language::English;
     std::map<std::wstring, std::wstring, std::less<>> pluginCredentials;
     std::vector<std::wstring> disabledPlugins;
+    std::map<std::wstring, std::wstring, std::less<>> pluginPrefixes;
+    bool useMyMemory = false;
 
+    std::wstring_view PluginPrefix(std::wstring_view id, std::wstring_view fallback) const;
     const std::wstring& PluginCredential(std::wstring_view id) const;
     bool PluginEnabled(std::wstring_view id) const;
 };
@@ -62,5 +66,6 @@ Palette LauncherPalette(const std::wstring& theme);
 Settings LoadSettings();
 bool SaveSettings(const Settings& settings);
 
-bool EditLauncherSettings(HWND owner, const Settings& settings, const std::vector<PluginInfo>& plugins,
-    const std::function<const wchar_t*(const Settings&)>& apply);
+HWND OpenLauncherSettings(const Settings& settings, std::vector<PluginInfo> plugins,
+    std::function<const wchar_t*(const Settings&)> apply);
+void SelectLauncherSettingsTheme(HWND dialog, const std::wstring& theme);
