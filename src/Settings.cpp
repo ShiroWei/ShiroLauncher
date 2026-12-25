@@ -1,4 +1,7 @@
 #include "Settings.h"
+#include "WindowPlacement.h"
+#include "ThemedScrollbar.h"
+#include "SettingsMotion.h"
 #include "PluginIdentifier.h"
 #include <windowsx.h>
 #include "Drawing.h"
@@ -217,6 +220,40 @@ bool Settings::PluginEnabled(std::wstring_view id) const
     return std::ranges::find(disabledPlugins, id) == disabledPlugins.end();
 }
 
+LauncherPlacement LoadLauncherPlacement()
+{
+    const auto folder = DataFolder();
+    if (folder.empty())
+        return {};
+    const auto file = folder / L"Window.ini";
+    LauncherPlacement placement;
+    const auto read = [&](const wchar_t* key, int fallback) {
+        return static_cast<int>(GetPrivateProfileIntW(L"Window", key, fallback, file.c_str()));
+    };
+    placement.anchor = std::clamp(read(L"Anchor", placement.anchor), LauncherPlacement::Default, 8);
+    placement.origin = { read(L"Left", 0), read(L"Top", 0) };
+    placement.width = std::clamp(read(L"Width", placement.width),
+        LauncherPlacement::MinWidth, LauncherPlacement::MaxWidth);
+    return placement;
+}
+
+void SaveLauncherPlacement(const LauncherPlacement& placement)
+{
+    const auto folder = DataFolder();
+    if (folder.empty())
+        return;
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    if (error)
+        return;
+    const auto file = folder / L"Window.ini";
+    const auto section = L"Anchor=" + std::to_wstring(placement.anchor) + L'\0' +
+        L"Left=" + std::to_wstring(placement.origin.x) + L'\0' +
+        L"Top=" + std::to_wstring(placement.origin.y) + L'\0' +
+        L"Width=" + std::to_wstring(placement.width) + L'\0';
+    WritePrivateProfileSectionW(L"Window", section.c_str(), file.c_str());
+}
+
 Settings LoadSettings()
 {
     Settings settings;
@@ -406,12 +443,14 @@ struct DialogState
     std::vector<std::wstring> disabled;
     std::map<std::wstring, std::wstring, std::less<>> credentials;
     int credentialRow = -1;
+    ThemedScrollbar pluginScrollbar;
+    SettingsMotion motion;
     bool CredentialVisible() const { return page == 2 && credentialRow >= 0; }
     COLORREF sidebar{};
     COLORREF card{};
     COLORREF control{};
     COLORREF surfaceColor{};
-    MARGINS frame{};
+    bool glass{};
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> surface{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> navigation{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> field{ nullptr, DeleteObject };
@@ -512,6 +551,7 @@ void ShowSettingsPage(HWND dialog, DialogState& state)
     ShowWindow(GetDlgItem(dialog, IDC_PLUGIN_LIST), state.page == 2 && !state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
     ShowWindow(GetDlgItem(dialog, IDC_NO_PLUGINS), state.page == 2 && state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
     ShowPluginCredential(dialog, state);
+    state.pluginScrollbar.Refresh();
 }
 
 Settings::Backdrop SelectedBackdrop(HWND dialog)
@@ -545,23 +585,13 @@ void ApplyDialogTheme(HWND dialog, DialogState& state)
     DwmSetWindowAttribute(dialog, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, sizeof(useDark));
     const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
     DwmSetWindowAttribute(dialog, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
-    const HRESULT backdropResult = DwmSetWindowAttribute(dialog, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type));
-    bool backdrop = SUCCEEDED(backdropResult) && type != DWMSBT_NONE;
-    // Keep GDI child controls outside the composited frame so their text stays opaque.
-    const int edge = MulDiv(2, GetDpiForWindow(dialog), 96);
-    state.frame = backdrop ? MARGINS{ edge, edge, edge, edge } : MARGINS{};
-    if (FAILED(DwmExtendFrameIntoClientArea(dialog, &state.frame)))
-    {
-        state.frame = {};
-        backdrop = false;
-        const DWM_SYSTEMBACKDROP_TYPE none = DWMSBT_NONE;
-        DwmSetWindowAttribute(dialog, DWMWA_SYSTEMBACKDROP_TYPE, &none, sizeof(none));
-    }
+    state.glass = Drawing::SetBackdrop(dialog, type, MulDiv(2, GetDpiForWindow(dialog), 96));
     state.surfaceColor = state.palette.background;
     state.surface.reset(CreateSolidBrush(state.surfaceColor));
     state.navigation.reset(CreateSolidBrush(state.sidebar));
     state.field.reset(CreateSolidBrush(state.control));
-    const COLORREF caption = backdrop ? DWMWA_COLOR_DEFAULT : state.sidebar;
+    state.pluginScrollbar.SetColors(state.surfaceColor, Drawing::Mix(state.surfaceColor, state.palette.text, 42));
+    const COLORREF caption = state.glass ? DWMWA_COLOR_DEFAULT : state.sidebar;
     DwmSetWindowAttribute(dialog, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
     DwmSetWindowAttribute(dialog, DWMWA_TEXT_COLOR, &state.palette.text, sizeof(COLORREF));
     DwmSetWindowAttribute(dialog, DWMWA_BORDER_COLOR, &state.palette.line, sizeof(COLORREF));
@@ -704,13 +734,11 @@ void PaintSettings(HWND dialog, const DialogState& state)
     const HDC dc = BeginPaint(dialog, &paint);
     RECT content{};
     GetClientRect(dialog, &content);
-    if (state.frame.cyTopHeight)
+    if (state.glass)
     {
-        FillRect(dc, &paint.rcPaint, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        content.left += state.frame.cxLeftWidth;
-        content.right -= state.frame.cxRightWidth;
-        content.top += state.frame.cyTopHeight;
-        content.bottom -= state.frame.cyBottomHeight;
+        FillRect(dc, &content, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        const int edge = MulDiv(2, GetDpiForWindow(dialog), 96);
+        InflateRect(&content, -edge, -edge);
     }
     FillRect(dc, &content, state.navigation.get());
     const auto scale = [dialog](RECT bounds) { MapDialogRect(dialog, &bounds); return bounds; };
@@ -784,14 +812,20 @@ void DrawNavigationItem(const DRAWITEMSTRUCT& item, const DialogState& state)
     FillSurface(dc, item.rcItem, state.sidebar);
     RECT row = item.rcItem;
     InflateRect(&row, -dip(1), -dip(2));
-    const auto fill = active ? palette.selection : state.sidebar;
-    if (active || focused)
-        DrawSurface(dc, row, fill, focused ? palette.selectionIndicator : fill, dip(10));
-    if (active)
+    if (item.itemID < 3)
     {
-        const int center = (row.top + row.bottom) / 2;
-        const RECT marker{ row.left + dip(4), center - dip(7), row.left + dip(7), center + dip(7) };
+        const double position = state.motion.Active() ? state.motion.Position() : state.page;
+        RECT indicator = row;
+        OffsetRect(&indicator, 0, static_cast<int>((position - item.itemID) * (item.rcItem.bottom - item.rcItem.top)));
+        const int clip = SaveDC(dc);
+        IntersectClipRect(dc, item.rcItem.left, item.rcItem.top, item.rcItem.right, item.rcItem.bottom);
+        DrawSurface(dc, indicator, palette.selection, palette.selection, dip(10));
+        const int center = (indicator.top + indicator.bottom) / 2;
+        const RECT marker{ indicator.left + dip(5), center - dip(7), indicator.left + dip(8), center + dip(7) };
         DrawSurface(dc, marker, palette.selectionIndicator, palette.selectionIndicator, dip(3));
+        RestoreDC(dc, clip);
+        if (focused && !active)
+            DrawSurface(dc, row, state.sidebar, palette.line, dip(10));
     }
     if (item.itemID < 3)
     {
@@ -859,8 +893,14 @@ void DrawPluginRow(const DRAWITEMSTRUCT& item, const DialogState& state)
     const int saved = SaveDC(item.hDC);
     RECT card = item.rcItem;
     InflateRect(&card, -dip(2), -dip(2));
-    DrawSurface(item.hDC, card, selected ? palette.selection : state.card,
-        focused ? palette.selectionIndicator : palette.divider, dip(10));
+    const auto fill = selected ? palette.selection : state.surfaceColor;
+    if (selected || focused)
+        DrawSurface(item.hDC, card, fill, focused ? palette.line : fill, dip(10));
+    else
+    {
+        RECT divider{ card.left + dip(12), card.bottom, card.right - dip(12), card.bottom + 1 };
+        FillSurface(item.hDC, divider, palette.divider);
+    }
     SetBkMode(item.hDC, TRANSPARENT);
     const int center = (card.top + card.bottom) / 2;
     RECT title{ card.left + dip(12), card.top + dip(3), card.right - dip(97), center + dip(2) };
@@ -869,7 +909,7 @@ void DrawPluginRow(const DRAWITEMSTRUCT& item, const DialogState& state)
     SetTextColor(item.hDC, selected ? palette.selectedText : palette.text);
     DrawTextW(item.hDC, name.c_str(), -1, &title, flags);
     SetTextColor(item.hDC, palette.subtitle);
-    const auto details = L"v" + plugin.version + L"  ·  " + plugin.author + L"  ·  " + plugin.date;
+    const auto details = L"v" + plugin.version + L"   " + plugin.author + L"   " + plugin.date;
     DrawTextW(item.hDC, details.c_str(), -1, &meta, flags);
     RECT track{ card.right - dip(49), center - dip(9), card.right - dip(12), center + dip(9) };
     const auto trackColor = enabled ? palette.selectionIndicator : state.control;
@@ -907,12 +947,10 @@ void DrawSettingsItem(const DRAWITEMSTRUCT& item, const DialogState& state)
     RECT rect = item.rcItem;
     const int radius = MulDiv(8, GetDpiForWindow(item.hwndItem), 96);
     const auto fill = selected ? palette.selection : state.control;
-    if (!combo)
-        FillSurface(dc, rect, item.CtlID == IDC_THEMES_FOLDER ? state.card : state.surfaceColor);
     if (combo)
         FillSurface(dc, rect, fill);
     else
-        DrawSurface(dc, rect, fill, palette.line, radius);
+        Drawing::ButtonSurface(dc, rect, state.surfaceColor, fill, palette.line, radius);
     if (combo)
         rect.left += radius;
     if (!combo && (item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT))
@@ -1011,6 +1049,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         auto& state = *reinterpret_cast<DialogState*>(lparam);
         const auto& settings = state.settings;
         SetWindowLongPtrW(dialog, DWLP_USER, lparam);
+        SetWindowLongPtrW(dialog, GWL_STYLE, GetWindowLongPtrW(dialog, GWL_STYLE) | WS_CLIPCHILDREN);
         state.language = settings.language;
         SendDlgItemMessageW(dialog, IDC_PLUGIN_CREDENTIAL_KEY, EM_SETLIMITTEXT, 256, 0);
         for (const auto& option : I18n::languages)
@@ -1044,6 +1083,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             }
         }
         ApplyDialogTheme(dialog, state);
+        state.pluginScrollbar.Attach(GetDlgItem(dialog, IDC_PLUGIN_LIST));
+        state.pluginScrollbar.SetColors(state.surfaceColor, Drawing::Mix(state.surfaceColor, state.palette.text, 42));
         const HWND hotkey = GetDlgItem(dialog, IDC_HOTKEY);
         SetWindowSubclass(hotkey, DrawHotkeyField, 1, reinterpret_cast<DWORD_PTR>(&state));
         SetWindowLongPtrW(hotkey, GWL_EXSTYLE, GetWindowLongPtrW(hotkey, GWL_EXSTYLE) &
@@ -1084,6 +1125,24 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             return TRUE;
         case WM_ERASEBKGND:
             return TRUE;
+        case WM_TIMER:
+            if (wparam == SettingsMotion::Timer)
+            {
+                visual->motion.Tick();
+                InvalidateRect(GetDlgItem(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
+                return TRUE;
+            }
+            break;
+        case WM_ACTIVATE:
+            if (LOWORD(wparam) == WA_INACTIVE)
+            {
+                visual->motion.Stop();
+                InvalidateRect(GetDlgItem(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
+            }
+            break;
+        case WM_DESTROY:
+            visual->motion.Stop();
+            break;
         case WM_SETTINGCHANGE:
         case WM_SYSCOLORCHANGE:
         case WM_DWMCOMPOSITIONCHANGED:
@@ -1200,7 +1259,17 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         return TRUE;
     case IDC_SETTINGS_NAV:
         if (HIWORD(wparam) == LBN_SELCHANGE)
+        {
+            const auto next = SendDlgItemMessageW(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0);
+            if (next >= 0 && next != visual->page)
+            {
+                RECT panel{ 142, 16, 475, 255 };
+                MapDialogRect(dialog, &panel);
+                visual->motion.Start(dialog, panel, visual->page, static_cast<int>(next), visual->surfaceColor);
+            }
             ShowSettingsPage(dialog, *visual);
+            InvalidateRect(GetDlgItem(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
+        }
         return TRUE;
     case IDC_THEME:
         if (HIWORD(wparam) == CBN_DROPDOWN)

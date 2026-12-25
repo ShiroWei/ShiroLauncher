@@ -114,6 +114,17 @@ inline constexpr Text openSettings{ L"Settings (Ctrl+,)", L"设置 (Ctrl+,)", L"
 inline constexpr Text traySearch{ L"Open search", L"打开搜索", L"開啟搜尋", L"検索を開く", L"검색 열기" };
 inline constexpr Text traySettings{ L"Settings", L"设置", L"設定", L"設定", L"설정" };
 inline constexpr Text trayQuit{ L"Quit", L"退出", L"結束", L"終了", L"종료" };
+inline constexpr Text windowPosition{ L"Window position", L"窗口位置", L"視窗位置", L"ウィンドウの位置", L"창 위치" };
+inline constexpr Text defaultPosition{ L"Restore default position", L"恢复默认位置", L"恢復預設位置", L"既定の位置に戻す", L"기본 위치 복원" };
+inline constexpr Text topLeft{ L"Top left", L"左上", L"左上", L"左上", L"왼쪽 위" };
+inline constexpr Text topCenter{ L"Top center", L"正上", L"正上", L"上中央", L"위 가운데" };
+inline constexpr Text topRight{ L"Top right", L"右上", L"右上", L"右上", L"오른쪽 위" };
+inline constexpr Text middleLeft{ L"Middle left", L"正左", L"正左", L"左中央", L"왼쪽 가운데" };
+inline constexpr Text centerPosition{ L"Center", L"正中", L"正中", L"中央", L"가운데" };
+inline constexpr Text middleRight{ L"Middle right", L"正右", L"正右", L"右中央", L"오른쪽 가운데" };
+inline constexpr Text bottomLeft{ L"Bottom left", L"左下", L"左下", L"左下", L"왼쪽 아래" };
+inline constexpr Text bottomCenter{ L"Bottom center", L"正下", L"正下", L"下中央", L"아래 가운데" };
+inline constexpr Text bottomRight{ L"Bottom right", L"右下", L"右下", L"右下", L"오른쪽 아래" };
 inline constexpr Text search{ L"Search apps…", L"搜索应用…", L"搜尋應用程式…", L"アプリを検索…", L"앱 검색…" };
 inline constexpr Text finding{ L"Finding apps…", L"正在查找应用…", L"正在尋找應用程式…", L"アプリを検出しています…", L"앱을 찾는 중…" };
 inline constexpr Text noApps{ L"No apps found", L"未找到应用", L"找不到應用程式", L"アプリが見つかりません", L"앱을 찾을 수 없음" };

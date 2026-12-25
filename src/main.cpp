@@ -17,6 +17,8 @@
 #include <thread>
 
 #include "PluginHost.h"
+#include "WindowPlacement.h"
+#include "ThemedScrollbar.h"
 #include "Drawing.h"
 #include "ResultMenu.h"
 #include "resource.h"
@@ -91,6 +93,8 @@ public:
     LauncherWindow& operator=(const LauncherWindow&) = delete;
     ~LauncherWindow()
     {
+        if (placementPreview_)
+            DestroyWindow(placementPreview_);
         if (window_)
             DestroyWindow(window_);
     }
@@ -298,6 +302,7 @@ private:
         ResizeToQuery();
         ShowWindow(empty_, expanded_ && !ResultCount() ? SW_SHOWNA : SW_HIDE);
         ShowWindow(results_, ResultCount() ? SW_SHOWNA : SW_HIDE);
+        resultScrollbar_.Refresh();
     }
 
     std::size_t ResultCount() const { return displayed_.items.size(); }
@@ -567,6 +572,7 @@ private:
             0, 0, 0, 0, window_, nullptr, nullptr, nullptr);
         if (!edit_ || !results_ || !close_ || !settingsButton_ || !empty_)
             return false;
+        resultScrollbar_.Attach(results_);
         ListView_SetExtendedListViewStyle(results_, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         SendMessageW(edit_, EM_SETLIMITTEXT, 256, 0);
         ApplyLanguage();
@@ -595,15 +601,21 @@ private:
     void ApplyPalette()
     {
         palette_ = LauncherPalette(settings_.theme);
-        inputBrush_.reset(CreateSolidBrush(palette_.input));
-        backgroundBrush_.reset(CreateSolidBrush(palette_.background));
-        resultsBrush_.reset(CreateSolidBrush(palette_.results));
         const BOOL dark = palette_.dark;
         DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
         DwmSetWindowAttribute(window_, DWMWA_BORDER_COLOR, &palette_.line, sizeof(palette_.line));
-        ListView_SetBkColor(results_, palette_.results);
-        ListView_SetTextBkColor(results_, palette_.results);
+        const auto type = settings_.backdrop == Settings::Backdrop::Acrylic ? DWMSBT_TRANSIENTWINDOW :
+            settings_.backdrop == Settings::Backdrop::Mica ? DWMSBT_MAINWINDOW : DWMSBT_NONE;
+        backdrop_ = Drawing::SetBackdrop(window_, type);
+        const COLORREF input = backdrop_ ? RGB(0, 0, 0) : palette_.input;
+        const COLORREF results = backdrop_ ? RGB(0, 0, 0) : palette_.results;
+        inputBrush_.reset(CreateSolidBrush(input));
+        backgroundBrush_.reset(CreateSolidBrush(backdrop_ ? RGB(0, 0, 0) : palette_.background));
+        resultsBrush_.reset(CreateSolidBrush(results));
+        ListView_SetBkColor(results_, results);
+        ListView_SetTextBkColor(results_, results);
         ListView_SetTextColor(results_, palette_.text);
+        resultScrollbar_.SetColors(results, Drawing::Mix(palette_.results, palette_.text, 42));
         RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
 
@@ -671,6 +683,7 @@ private:
         MoveWindow(results_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
         MoveWindow(empty_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
         FitResultColumn();
+        resultScrollbar_.Refresh();
         InvalidateRect(window_, nullptr, FALSE);
     }
 
@@ -689,25 +702,28 @@ private:
         const HDC dc = BeginPaint(window_, &paint);
         RECT client{};
         GetClientRect(window_, &client);
+        const RECT search{ 0, 0, client.right, std::min<LONG>(client.bottom, Dip(searchHeight + 4)) };
         FillRect(dc, &client, BackgroundBrush());
+        FillRect(dc, &search, inputBrush_.get());
         const int saved = SaveDC(dc);
         SelectObject(dc, GetStockObject(DC_PEN));
         SelectObject(dc, GetStockObject(DC_BRUSH));
-        RECT search{ 1, 1, client.right - 1, Dip(searchHeight) };
-        if (inputBrush_)
-            FillRect(dc, &search, inputBrush_.get());
-
-        SelectObject(dc, GetStockObject(NULL_BRUSH));
-        SetDCPenColor(dc, palette_.accent);
-        Ellipse(dc, Dip(23), Dip(23), Dip(38), Dip(38));
-        MoveToEx(dc, Dip(35), Dip(35), nullptr);
-        LineTo(dc, Dip(42), Dip(42));
+        {
+            Gdiplus::Graphics graphics(dc);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            const float scale = static_cast<float>(Dip(96)) / 96.f;
+            graphics.ScaleTransform(scale, scale);
+            Gdiplus::Pen pen(Drawing::Color(palette_.accent), 2.f);
+            pen.SetEndCap(Gdiplus::LineCapRound);
+            graphics.DrawEllipse(&pen, 24.f, 24.f, 13.f, 13.f);
+            graphics.DrawLine(&pen, 35.5f, 35.5f, 41.f, 41.f);
+        }
 
         if (expanded_)
         {
             SetDCPenColor(dc, palette_.divider);
-            MoveToEx(dc, 1, search.bottom, nullptr);
-            LineTo(dc, client.right - 1, search.bottom);
+            MoveToEx(dc, Dip(12), Dip(searchHeight + 4), nullptr);
+            LineTo(dc, client.right - Dip(12), Dip(searchHeight + 4));
         }
         RestoreDC(dc, saved);
         EndPaint(window_, &paint);
@@ -803,30 +819,37 @@ private:
         const HDC dc = button.hDC;
         const int saved = SaveDC(dc);
         const bool pressed = (button.itemState & ODS_SELECTED) != 0;
-        SelectObject(dc, GetStockObject(DC_BRUSH));
-        SetDCBrushColor(dc, pressed ? palette_.buttonPressed : palette_.input);
         const auto& rect = button.rcItem;
-        FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-        SelectObject(dc, GetStockObject(DC_PEN));
-        SetDCPenColor(dc, palette_.buttonText);
-        const int x = (rect.left + rect.right) / 2;
-        const int y = (rect.top + rect.bottom) / 2;
+        RECT face = rect;
+        InflateRect(&face, -Dip(1), -Dip(1));
+        const bool hover = button.itemState & ODS_HOTLIGHT;
+        const auto background = backdrop_ ? RGB(0, 0, 0) : palette_.input;
+        const auto fill = pressed ? palette_.buttonPressed : hover ? palette_.selection : background;
+        FillRect(dc, &rect, inputBrush_.get());
+        if (pressed || hover || (button.itemState & ODS_FOCUS))
+            Drawing::RoundedRect(dc, face, fill, palette_.divider, Dip(9));
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        graphics.TranslateTransform(static_cast<float>(rect.left + rect.right) / 2.f,
+            static_cast<float>(rect.top + rect.bottom) / 2.f);
+        const float scale = static_cast<float>(Dip(96)) / 96.f;
+        graphics.ScaleTransform(scale, scale);
+        Gdiplus::Pen pen(Drawing::Color(palette_.buttonText), 1.7f);
+        pen.SetStartCap(Gdiplus::LineCapRound);
+        pen.SetEndCap(Gdiplus::LineCapRound);
         if (button.CtlID == settingsButtonId)
         {
-            if (inputFont_)
-                SelectObject(dc, inputFont_.get());
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, palette_.buttonText);
-            RECT label = rect;
-            DrawTextW(dc, L"⚙", -1, &label, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+            graphics.DrawLine(&pen, -7.f, -4.f, -3.f, -4.f);
+            graphics.DrawLine(&pen, 2.f, -4.f, 7.f, -4.f);
+            graphics.DrawEllipse(&pen, -3.f, -6.5f, 5.f, 5.f);
+            graphics.DrawLine(&pen, -7.f, 4.f, -1.f, 4.f);
+            graphics.DrawLine(&pen, 4.f, 4.f, 7.f, 4.f);
+            graphics.DrawEllipse(&pen, -1.f, 1.5f, 5.f, 5.f);
         }
         else
         {
-            const int radius = Dip(5);
-            MoveToEx(dc, x - radius, y - radius, nullptr);
-            LineTo(dc, x + radius + 1, y + radius + 1);
-            MoveToEx(dc, x + radius, y - radius, nullptr);
-            LineTo(dc, x - radius - 1, y + radius + 1);
+            graphics.DrawLine(&pen, -4.5f, -4.5f, 4.5f, 4.5f);
+            graphics.DrawLine(&pen, -4.5f, 4.5f, 4.5f, -4.5f);
         }
         if (button.itemState & ODS_FOCUS)
             DrawFocusRect(dc, &rect);
@@ -841,19 +864,160 @@ private:
         return Dip(resultTop) + Dip(resultHeight) * rows + Dip(resultBottom);
     }
 
+    RECT PlacementRect(const RECT& work, const LauncherPlacement& placement) const
+    {
+        const SIZE size{ std::min<LONG>(Dip(placement.width), work.right - work.left),
+            std::min<LONG>(PanelHeight(), work.bottom - work.top) };
+        return PlaceLauncher(work, size, Dip(searchHeight), Dip(12), placement);
+    }
+
     void ResizeToQuery()
     {
-        RECT rect{};
-        GetWindowRect(window_, &rect);
+        if (moving_)
+            return;
         MONITORINFO monitor{ sizeof(monitor) };
         if (GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
         {
-            const auto& area = monitor.rcWork;
-            const int height = std::min(PanelHeight(), static_cast<int>(area.bottom - area.top));
-            const int top = std::clamp(static_cast<int>(rect.top), static_cast<int>(area.top),
-                static_cast<int>(area.bottom) - height);
-            SetWindowPos(window_, nullptr, rect.left, top, rect.right - rect.left, height,
+            const auto rect = PlacementRect(monitor.rcWork, placement_);
+            SetWindowPos(window_, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
                 SWP_NOACTIVATE | SWP_NOZORDER);
+        }
+    }
+
+    void PreviewPlacement(const RECT& proposed)
+    {
+        MONITORINFO monitor{ sizeof(monitor) };
+        if (!GetMonitorInfoW(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), &monitor))
+            return;
+        pendingAnchor_ = NearestLauncherAnchor(monitor.rcWork, proposed, Dip(searchHeight), Dip(12), Dip(32));
+        if (pendingAnchor_ < 0)
+        {
+            if (placementPreview_)
+                ShowWindow(placementPreview_, SW_HIDE);
+            return;
+        }
+        if (!placementPreview_)
+        {
+            WNDCLASSW preview{};
+            preview.lpfnWndProc = DefWindowProcW;
+            preview.hInstance = GetModuleHandleW(nullptr);
+            preview.lpszClassName = L"ShiroLauncher.SnapPreview";
+            preview.hbrBackground = GetSysColorBrush(COLOR_HIGHLIGHT);
+            if (!RegisterClassW(&preview) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+                return;
+            placementPreview_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                preview.lpszClassName, nullptr, WS_POPUP, 0, 0, 0, 0, window_, nullptr, preview.hInstance, nullptr);
+            if (!placementPreview_)
+                return;
+            SetLayeredWindowAttributes(placementPreview_, 0, 96, LWA_ALPHA);
+        }
+        auto preview = placement_;
+        preview.anchor = pendingAnchor_;
+        const auto bounds = PlacementRect(monitor.rcWork, preview);
+        const int width = bounds.right - bounds.left;
+        const int height = bounds.bottom - bounds.top;
+        if (const auto region = CreateRoundRectRgn(0, 0, width, height, Dip(18), Dip(18)))
+            if (!SetWindowRgn(placementPreview_, region, TRUE))
+                DeleteObject(region);
+        SetWindowPos(placementPreview_, HWND_TOP, bounds.left, bounds.top, width, height,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+
+    int PlacementHit(POINT cursor) const
+    {
+        RECT client{};
+        GetClientRect(window_, &client);
+        if (cursor.x < Dip(6))
+            return HTLEFT;
+        if (cursor.x >= client.right - Dip(6))
+            return HTRIGHT;
+        return cursor.y < Dip(16) || (cursor.y < Dip(searchHeight) && cursor.x < Dip(55)) ? HTCAPTION : HTCLIENT;
+    }
+
+    void MoveOrSize()
+    {
+        POINT cursor{};
+        if (!GetCursorPos(&cursor))
+            return;
+        RECT bounds = dragOrigin_;
+        const LONG dx = cursor.x - dragPointer_.x;
+        const LONG dy = cursor.y - dragPointer_.y;
+        if (dragged_)
+        {
+            OffsetRect(&bounds, dx, dy);
+            PreviewPlacement(bounds);
+        }
+        else
+        {
+            MONITORINFO monitor{ sizeof(monitor) };
+            if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
+                return;
+            const LONG available = dragEdge_ == HTLEFT ? bounds.right - monitor.rcWork.left : monitor.rcWork.right - bounds.left;
+            const LONG maxWidth = std::max<LONG>(1, std::min<LONG>(Dip(LauncherPlacement::MaxWidth), available));
+            const LONG width = std::clamp(bounds.right - bounds.left + (dragEdge_ == HTLEFT ? -dx : dx),
+                std::min<LONG>(Dip(LauncherPlacement::MinWidth), maxWidth), maxWidth);
+            if (dragEdge_ == HTLEFT)
+                bounds.left = bounds.right - width;
+            else
+                bounds.right = bounds.left + width;
+        }
+        SetWindowPos(window_, nullptr, bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+            SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+
+    void FinishPlacement()
+    {
+        if (placementPreview_)
+            ShowWindow(placementPreview_, SW_HIDE);
+        moving_ = false;
+        RECT bounds{};
+        GetWindowRect(window_, &bounds);
+        if (!EqualRect(&bounds, &dragOrigin_))
+        {
+            if (dragged_)
+                placement_.anchor = pendingAnchor_;
+            if (sized_)
+                placement_.width = std::clamp(MulDiv(bounds.right - bounds.left, 96, GetDpiForWindow(window_)),
+                    LauncherPlacement::MinWidth, LauncherPlacement::MaxWidth);
+            placement_.origin = { bounds.left, bounds.top };
+            ResizeToQuery();
+            GetWindowRect(window_, &bounds);
+            placement_.origin = { bounds.left, bounds.top };
+            SaveLauncherPlacement(placement_);
+        }
+        else
+            ResizeToQuery();
+        if (GetForegroundWindow() == window_)
+            SetFocus(edit_);
+    }
+
+    void OpenPositionMenu(POINT anchor)
+    {
+        const auto lang = Language();
+        const ResultMenuItem items[]{
+            { 1, I18n::defaultPosition[lang], L'\uE777' },
+            { 2, I18n::topLeft[lang], L'\uE91D', true }, { 3, I18n::topCenter[lang], L'\uE96D' },
+            { 4, I18n::topRight[lang], L'\uE91D' }, { 5, I18n::middleLeft[lang], L'\uE76B' },
+            { 6, I18n::centerPosition[lang], L'\uE73E' }, { 7, I18n::middleRight[lang], L'\uE76C' },
+            { 8, I18n::bottomLeft[lang], L'\uE91D' }, { 9, I18n::bottomCenter[lang], L'\uE96E' },
+            { 10, I18n::bottomRight[lang], L'\uE91D' }
+        };
+        modal_ = true;
+        const auto choice = ShowResultMenu(window_, anchor, items, palette_, { .topmost = true });
+        modal_ = false;
+        if (choice)
+        {
+            placement_.anchor = choice == 1 ? LauncherPlacement::Default : static_cast<int>(choice) - 2;
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            placement_.origin = cursor;
+            SaveLauncherPlacement(placement_);
+            Show();
+        }
+        else if (IsWindowVisible(window_))
+        {
+            SetForegroundWindow(window_);
+            SetFocus(edit_);
         }
     }
 
@@ -862,16 +1026,17 @@ private:
         POINT cursor{};
         GetCursorPos(&cursor);
         MONITORINFO monitor{ sizeof(monitor) };
-        if (GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY), &monitor))
+        const auto point = placement_.anchor == LauncherPlacement::Default ? cursor : placement_.origin;
+        const auto display = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        if (GetMonitorInfoW(display, &monitor))
         {
             const auto& work = monitor.rcWork;
-            SetWindowPos(window_, nullptr, work.left, work.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
-            const int width = std::min(Dip(640), static_cast<int>(work.right - work.left));
-            const int height = std::min(PanelHeight(), static_cast<int>(work.bottom - work.top));
-            SetWindowPos(window_, nullptr, work.left + (work.right - work.left - width) / 2,
-                work.top + (work.bottom - work.top - std::min(height, Dip(searchHeight))) / 4,
-                width, height, SWP_NOACTIVATE | SWP_NOZORDER);
-            ResizeToQuery();
+            // Move to the intended display while hidden so per-monitor DPI is current.
+            if (display != MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST))
+                SetWindowPos(window_, nullptr, work.left, work.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
+            const auto rect = PlacementRect(work, placement_);
+            SetWindowPos(window_, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+                SWP_NOACTIVATE | SWP_NOZORDER);
         }
         SetWindowPos(window_, nullptr, 0, 0, 0, 0,
             SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
@@ -886,6 +1051,8 @@ private:
     {
         if (IsWindowVisible(window_))
         {
+            if (moving_ && GetCapture() == window_)
+                ReleaseCapture();
             CancelQuery();
             ShowWindow(window_, SW_HIDE);
             if (settings_.clearOnHide)
@@ -917,11 +1084,12 @@ private:
 
     void OpenTrayMenu(POINT anchor)
     {
-        enum TrayAction : UINT { Search = 1, SettingsDialog, Quit };
+        enum TrayAction : UINT { Search = 1, SettingsDialog, Quit, Position };
         const auto language = Language();
         const ResultMenuItem items[]{
             { Search, I18n::traySearch[language], L'\uE721' },
             { SettingsDialog, I18n::traySettings[language], L'\uE713' },
+            { Position, I18n::windowPosition[language], L'\uE76F' },
             { Quit, I18n::trayQuit[language], L'\uE8BB', true }
         };
         modal_ = true;
@@ -938,6 +1106,8 @@ private:
         }
         else if (action == Quit)
             DestroyWindow(window_);
+        else if (action == Position)
+            OpenPositionMenu(anchor);
         else if (IsWindowVisible(window_))
         {
             if (GetForegroundWindow() == window_)
@@ -993,11 +1163,65 @@ private:
             }
             return 0;
         case WM_NCHITTEST:
+            return HTCLIENT;
+        case WM_SETCURSOR:
         {
-            POINT cursor{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+            POINT cursor{};
+            GetCursorPos(&cursor);
             ScreenToClient(window_, &cursor);
-            return cursor.y >= 0 && cursor.y < Dip(16) ? HTCAPTION : HTCLIENT;
+            const int hit = moving_ ? dragEdge_ : PlacementHit(cursor);
+            if (hit == HTLEFT || hit == HTRIGHT)
+            {
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                return TRUE;
+            }
+            break;
         }
+        case WM_RBUTTONUP:
+        {
+            POINT point{ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+            if (PlacementHit(point) == HTCAPTION)
+            {
+                ClientToScreen(window_, &point);
+                OpenPositionMenu(point);
+                return 0;
+            }
+            break;
+        }
+        case WM_NCRBUTTONUP:
+            if (wparam == HTCAPTION)
+            {
+                OpenPositionMenu({ GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) });
+                return 0;
+            }
+            break;
+        case WM_LBUTTONDOWN:
+        {
+            dragPointer_ = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+            dragEdge_ = PlacementHit(dragPointer_);
+            if (dragEdge_ == HTCLIENT)
+                break;
+            ClientToScreen(window_, &dragPointer_);
+            GetWindowRect(window_, &dragOrigin_);
+            dragged_ = dragEdge_ == HTCAPTION;
+            sized_ = !dragged_;
+            pendingAnchor_ = LauncherPlacement::Free;
+            moving_ = true;
+            SetCapture(window_);
+            return 0;
+        }
+        case WM_MOUSEMOVE:
+            if (moving_ && (wparam & MK_LBUTTON))
+                MoveOrSize();
+            break;
+        case WM_LBUTTONUP:
+            if (moving_)
+                ReleaseCapture();
+            break;
+        case WM_CAPTURECHANGED:
+            if (moving_)
+                FinishPlacement();
+            return 0;
         case WM_PAINT:
             Paint();
             return 0;
@@ -1005,6 +1229,7 @@ private:
             return 1;
         case WM_SETTINGCHANGE:
         case WM_SYSCOLORCHANGE:
+        case WM_DWMCOMPOSITIONCHANGED:
             ApplyPalette();
             break;
         case WM_CTLCOLOREDIT:
@@ -1013,7 +1238,7 @@ private:
             const auto dc = reinterpret_cast<HDC>(wparam);
             const bool input = message == WM_CTLCOLOREDIT;
             SetTextColor(dc, input ? palette_.searchText : palette_.emptyText);
-            SetBkColor(dc, input ? palette_.input : palette_.background);
+            SetBkColor(dc, backdrop_ ? RGB(0, 0, 0) : input ? palette_.input : palette_.background);
             return reinterpret_cast<LRESULT>(input && inputBrush_ ? inputBrush_.get() : BackgroundBrush());
         }
         case WM_DRAWITEM:
@@ -1026,6 +1251,13 @@ private:
         case WM_SIZE:
             Layout();
             return 0;
+        case WM_KEYDOWN:
+            if (wparam == VK_ESCAPE && !modal_)
+            {
+                Hide();
+                return 0;
+            }
+            break;
         case WM_DPICHANGED:
         {
             const auto& rect = *reinterpret_cast<const RECT*>(lparam);
@@ -1137,6 +1369,7 @@ private:
                 if (worker.thread.joinable())
                     worker.thread.join();
             UnregisterHotKey(window_, hotkeyId_);
+            placementPreview_ = nullptr;
             PostQuitMessage(0);
             return 0;
         case WM_NCDESTROY:
@@ -1156,6 +1389,15 @@ private:
     HWND empty_{};
     HWND close_{};
     HWND settingsButton_{};
+    ThemedScrollbar resultScrollbar_;
+    HWND placementPreview_{};
+    LauncherPlacement placement_ = LoadLauncherPlacement();
+    RECT dragOrigin_{};
+    POINT dragPointer_{};
+    int dragEdge_ = HTCLIENT;
+    int pendingAnchor_ = LauncherPlacement::Free;
+    bool moving_{}, dragged_{}, sized_{};
+    bool backdrop_{};
     Font font_{ nullptr, DeleteObject };
     Font inputFont_{ nullptr, DeleteObject };
     Font captionFont_{ nullptr, DeleteObject };
