@@ -117,6 +117,8 @@ inline constexpr Text search{ L"Search apps…", L"搜索应用…", L"搜尋應
 inline constexpr Text finding{ L"Finding apps…", L"正在查找应用…", L"正在尋找應用程式…", L"アプリを検出しています…", L"앱을 찾는 중…" };
 inline constexpr Text noApps{ L"No apps found", L"未找到应用", L"找不到應用程式", L"アプリが見つかりません", L"앱을 찾을 수 없음" };
 inline constexpr Text application{ L"Application", L"应用", L"應用程式", L"アプリ", L"앱" };
+inline constexpr Text packagedApp{ L"Packaged app", L"打包应用", L"封裝應用程式", L"パッケージ化されたアプリ", L"패키지 앱" };
+inline constexpr Text packagedAppFailed{ L"Windows could not open this packaged app.", L"Windows 无法打开此打包应用。", L"Windows 無法開啟此封裝應用程式。" };
 inline constexpr Text website{ L"Web app", L"网页应用", L"網頁應用程式", L"ウェブアプリ", L"웹 앱" };
 inline constexpr Text webBack{ L"Back", L"返回", L"返回", L"戻る", L"뒤로" };
 inline constexpr Text webRefresh{ L"Refresh", L"刷新", L"重新整理", L"更新", L"새로 고침" };

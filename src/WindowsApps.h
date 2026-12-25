@@ -15,6 +15,7 @@ struct WindowsApp
     std::wstring pinyin;
     std::wstring pinyinInitials;
     const WebApp* web{};
+    std::wstring appId;
 };
 
 std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop);
