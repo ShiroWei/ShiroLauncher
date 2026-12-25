@@ -85,7 +85,8 @@ std::vector<PluginInfo> PluginHost::List() const
     for (const auto& module : modules_)
     {
         const auto& info = *module.descriptor;
-        PluginInfo item{ info.id, {}, info.version, info.author, info.date, info.credentialLabel ? info.credentialLabel : L"" };
+        PluginInfo item{ info.id, {}, info.version, info.author, info.date,
+            info.credentialLabel ? info.credentialLabel : L"", info.prefix };
         for (std::size_t i = 0; i < item.names.size(); ++i)
             item.names[i] = info.name[i] ? info.name[i] : info.name[0];
         output.push_back(std::move(item));
@@ -93,25 +94,27 @@ std::vector<PluginInfo> PluginHost::List() const
     return output;
 }
 
-const PluginDescriptor* PluginHost::Match(std::wstring_view& text, const Settings& settings) const
+const PluginDescriptor* PluginHost::Match(std::wstring_view& text, const Settings& settings, bool& ambiguous) const
 {
     const PluginDescriptor* best = nullptr;
     std::size_t length = 0;
     for (const auto& module : modules_)
     {
         const auto* info = module.descriptor;
-        const std::wstring_view prefix(info->prefix);
-        if (prefix.size() <= length || prefix.size() > text.size() || !settings.PluginEnabled(info->id))
+        const auto prefix = settings.PluginPrefix(info->id, info->prefix);
+        if (prefix.empty() || prefix.size() < length || prefix.size() > text.size() || !settings.PluginEnabled(info->id))
             continue;
         if (CompareStringOrdinal(prefix.data(), static_cast<int>(prefix.size()), text.data(),
                 static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL)
         {
-            best = info;
+            ambiguous = prefix.size() == length;
+            if (!ambiguous)
+                best = info;
             length = prefix.size();
         }
     }
     text.remove_prefix(length);
-    return best;
+    return ambiguous ? nullptr : best;
 }
 
 PluginResults PluginHost::Query(const PluginDescriptor* selected, bool explicitQuery, const std::wstring& text,
@@ -123,11 +126,14 @@ PluginResults PluginHost::Query(const PluginDescriptor* selected, bool explicitQ
         const auto* plugin = module.descriptor;
         if (stop.stop_requested())
             break;
-        if ((explicitQuery ? plugin != selected : *plugin->prefix != 0) || !settings.PluginEnabled(plugin->id))
+        if ((explicitQuery ? plugin != selected : !settings.PluginPrefix(plugin->id, plugin->prefix).empty()) ||
+            !settings.PluginEnabled(plugin->id))
             continue;
         QueryContext context{ results, plugin, stop, settings.showIcons };
+        const bool keyAllowed = plugin->credentialLabel &&
+            !(settings.useMyMemory && std::wstring_view(plugin->id) == L"translation");
         PluginQuery request{ text.c_str(), static_cast<unsigned>(settings.language), settings.showIcons,
-            plugin->credentialLabel ? settings.PluginCredential(plugin->id).c_str() : L"", &context,
+            keyAllowed ? settings.PluginCredential(plugin->id).c_str() : L"", &context,
             [](void* raw) -> BOOL { return static_cast<QueryContext*>(raw)->stop.stop_requested(); },
             [](void* raw, const PluginItem* item) {
                 auto& ctx = *static_cast<QueryContext*>(raw);

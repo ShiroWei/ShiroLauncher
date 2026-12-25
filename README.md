@@ -54,7 +54,7 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 
 ## 插件
 
-在「设置 → 插件」查看各插件的名称、版本、作者和日期。点击右侧开关或选中一行按空格，再点保存即可启用或停用。
+在「设置 → 插件」查看各插件的名称、版本、作者和日期。点击右侧开关或选中一行按空格，再点保存即可启用或停用。选择左侧的插件子项可编辑唤醒词，留空使用默认值。单词和参数之间用空格，计算器的 `=` 可以紧接算式。保存时会提示重复词及对应插件。
 
 | 插件 | DLL | 搜索入口 |
 | --- | --- | --- |
@@ -73,13 +73,15 @@ EXE 旁的 `plugins/` 中每个 DLL 可以独立移除。先从托盘退出，�
 
 ## 搜索命令
 
+- `> 设置` 查找设置入口，`> 主题` 可跳到外观或直接切换已有主题。`> 关机`、`> 重启` 找到对应系统操作，执行前会要求确认。
+
 - 输入 `=1+2` 即时显示结果，按回车复制。支持 `+ - * / %`（`%` 为取余）、括号、负数和科学计数法，例如 `=1e3+2.5`。
 - 次方可写 `=2^3` 或 `=pow(2,3)`。`^` 从右往左结合，且优先于一元负号。支持 `sqrt`、`abs`、`ln`（自然对数）、`log` / `log10`（以 10 为底）、`min`、`max`，以及使用弧度的 `sin`、`cos`、`tan`。例如 `=sqrt(81)+abs(-2)` 或 `=sin(pi/2)`。计算使用双精度浮点，按最多 15 位有效数字显示。
 
 - 搜索 `todo`、`onenote`、`monkeytype` 或 `keybr`，选中标为「网页应用」的结果后按回车，会在独立的 WebView2 窗口打开。网页结果右键可复制网址。网页数据保存在 `%LOCALAPPDATA%\ShiroLauncher\WebView2`，网站登录由网站自身处理。
 - AI 网页入口包括 ChatGPT、Claude、Gemini、DeepSeek、豆包、通义千问、Kimi 和腾讯元宝。网页窗口顶部提供返回、刷新、当前域名和在系统浏览器打开。首次打开前显示站点字母图标，成功读取站点 favicon 后会缓存到本机供窗口和搜索结果使用。
 - `f` 在后台查询 Windows Search 的 `SystemIndex`，按文件或文件夹名称匹配，最多展示 40 项。覆盖范围由 Windows 的搜索索引设置决定。未取得索引结果时，回退到当前 Windows 用户目录的限时搜索，包含隐藏项。
-- 输入 `w happy`，停打约半秒后自动翻译。译文出现后按回车复制。默认使用 [MyMemory 公开 API](https://mymemory.translated.net/doc/spec.php)，无需密钥。也可在「设置 → 插件」选中翻译并填写 DeepSeek API 密钥并保存，启用 DeepSeek。停打后原文会发送给当前服务，密钥以 Windows DPAPI 加密保存在本机。
+- 输入 `w happy`，停打约半秒后自动翻译。译文出现后按回车复制。在「设置 → 插件 → 翻译」选择 MyMemory 或 DeepSeek。默认 [MyMemory 公开 API](https://mymemory.translated.net/doc/spec.php) 无需密钥。使用 DeepSeek 时填写 API 密钥。停打后原文会发送给当前服务，密钥以 Windows DPAPI 加密保存在本机。
 - 可输入 `w happy->ja` 指定目标语种，支持 `zhs`、`zht`、`en`、`ja`、`ko`、`fr`、`ru`。MyMemory 首版根据字形识别中、日、韩文，其余按英文处理。默认英文译成简体中文，中、日、韩文译成英文。单次最多 500 个 UTF-8 字节，匿名额度由 [MyMemory](https://mymemory.translated.net/doc/usagelimits.php) 执行（每天 5,000 字符）。
 
 ## 主题

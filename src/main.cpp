@@ -28,7 +28,6 @@ namespace
 constexpr int closeButtonId = 101;
 constexpr int settingsButtonId = 102;
 constexpr UINT hideOnBlur = WM_APP + 2;
-constexpr UINT settingsClosed = WM_APP + 5;
 constexpr UINT commandReady = WM_APP + 6;
 constexpr UINT trayMessage = WM_APP + 7;
 constexpr UINT trayId = 1;
@@ -124,6 +123,12 @@ public:
 
     void ShowSettingsForRecovery() { Show(); OpenSettings(); }
     I18n::Language Language() const { return settings_.language; }
+    bool HandleSettingsInput(MSG& message) const
+    {
+        return IsWindow(settingsDialog_) &&
+            (message.hwnd == settingsDialog_ || IsChild(settingsDialog_, message.hwnd)) &&
+            IsDialogMessageW(settingsDialog_, &message);
+    }
 
     void WarmPlugins()
     {
@@ -223,18 +228,33 @@ private:
         GetWindowTextW(edit_, input, static_cast<int>(std::size(input)));
         if (input[0] == L'\uFF1D')
             input[0] = L'=';
-        if (input[0] && (input[1] == L'\u3000' || input[1] == L'\t'))
-            input[1] = L' ';
+        if (input[0] == L'\uFF1E')
+            input[0] = L'>';
+        if (wchar_t* separator = wcspbrk(input, L" \t\u3000"))
+            *separator = L' ';
         std::wstring_view text(input);
-        const auto* selected = plugins_.Match(text, settings_);
+        if (text.starts_with(L'>'))
+        {
+            CancelQuery();
+            expanded_ = true;
+            displayed_ = {};
+            if (!composing_ && !IsComposing())
+                FindCommands(Trim(text.substr(1)));
+            RefreshRows();
+            return;
+        }
+        bool ambiguous = false;
+        const auto* selected = plugins_.Match(text, settings_, ambiguous);
         text = Trim(text);
 
         CancelQuery();
         selected_ = selected;
         query_ = text;
-        expanded_ = selected_ || !query_.empty();
+        expanded_ = ambiguous || selected_ || !query_.empty();
         displayed_ = {};
-        if (expanded_ && IsWindowVisible(window_))
+        if (ambiguous)
+            displayed_.status = I18n::keywordInUse[Language()];
+        else if (expanded_ && IsWindowVisible(window_))
         {
             queued_ = true;
             const UINT delay = selected_ && !query_.empty() ? selected_->delayMs : 0;
@@ -245,6 +265,32 @@ private:
                 StartQuery();
         }
         RefreshRows();
+    }
+
+    void FindCommands(std::wstring_view query)
+    {
+        const auto contains = [&](std::wstring_view text) {
+            if (query.empty())
+                return true;
+            for (std::size_t index = 0; index + query.size() <= text.size(); ++index)
+                if (CompareStringOrdinal(text.data() + index, static_cast<int>(query.size()),
+                    query.data(), static_cast<int>(query.size()), TRUE) == CSTR_EQUAL)
+                    return true;
+            return false;
+        };
+        const auto append = [&](std::wstring title, std::wstring id, std::wstring_view aliases) {
+            if (contains(title) || contains(aliases))
+                displayed_.items.push_back({ std::move(title), L"", std::move(id), L"", PluginAction::Invoke });
+        };
+        const auto lang = Language();
+        append(I18n::commandSettings[lang], L"settings", L"settings 设置 設定");
+        append(I18n::commandTheme[lang], L"appearance", L"settings theme 设置 主题 主題 佈景主題");
+        append(I18n::commandPlugins[lang], L"plugins", L"settings plugins 设置 插件");
+        for (const auto& theme : ListThemes())
+            append(std::wstring(I18n::commandThemeChange[lang]) + L" · " + theme, L"theme:" + theme,
+                L"theme 主题 主題 佈景主題");
+        append(I18n::commandShutdown[lang], L"shutdown", L"system shutdown shut down 关机 關機");
+        append(I18n::commandRestart[lang], L"restart", L"system restart reboot 重启 重啟 重新啟動");
     }
 
     void StartQuery(bool warmup = false)
@@ -368,6 +414,11 @@ private:
 
     void OpenItem(PluginAction action, const PluginDescriptor* plugin, std::wstring value)
     {
+        if (action == PluginAction::Invoke && !plugin)
+        {
+            InvokeCommand(value);
+            return;
+        }
         if (action == PluginAction::OpenFile || action == PluginAction::OpenShortcut)
         {
             ExecutePath(value, false);
@@ -504,21 +555,82 @@ private:
         }
     }
 
-    void OpenSettings()
+    void InvokeCommand(std::wstring_view command)
+    {
+        if (command == L"settings" || command == L"appearance" || command == L"plugins")
+        {
+            OpenSettings(command == L"plugins" ? 2 : command == L"appearance" ? 0 : -1);
+            return;
+        }
+        if (command.starts_with(L"theme:"))
+        {
+            auto updated = settings_;
+            updated.theme = command.substr(6);
+            const auto themes = ListThemes();
+            if (std::ranges::find(themes, updated.theme) == themes.end())
+                return;
+            if (const auto error = ApplySettings(updated))
+                MessageBoxW(window_, error, L"ShiroLauncher", MB_OK | MB_ICONERROR);
+            else
+            {
+                ApplyPalette();
+                if (IsWindow(settingsDialog_))
+                    SelectLauncherSettingsTheme(settingsDialog_, updated.theme);
+                Hide();
+            }
+            return;
+        }
+        const bool restart = command == L"restart";
+        if (!restart && command != L"shutdown")
+            return;
+        const bool wasModal = modal_;
+        modal_ = true;
+        const auto answer = MessageBoxW(window_, (restart ? I18n::confirmRestart : I18n::confirmShutdown)[Language()],
+            L"ShiroLauncher", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+        if (answer == IDYES)
+        {
+            wchar_t system[MAX_PATH]{};
+            if (GetSystemDirectoryW(system, static_cast<UINT>(std::size(system))))
+            {
+                const auto tool = std::filesystem::path(system) / L"shutdown.exe";
+                const auto result = ShellExecuteW(window_, L"open", tool.c_str(),
+                    restart ? L"/r /t 0" : L"/s /t 0", nullptr, SW_HIDE);
+                if (reinterpret_cast<INT_PTR>(result) <= 32)
+                    MessageBoxW(window_, I18n::launchFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+                else
+                    Hide();
+            }
+        }
+        modal_ = wasModal;
+    }
+
+    void OpenSettings(int page = -1)
     {
         if (modal_)
             return;
-        modal_ = true;
-        if (EditLauncherSettings(window_, settings_, plugins_.List(), [this](const Settings& updated) {
-                return ApplySettings(updated);
-            }))
+        if (IsWindow(settingsDialog_))
         {
-            ApplyLanguage();
-            ApplyPalette();
-            UpdateResults();
+            ShowWindow(settingsDialog_, SW_RESTORE);
+            SetForegroundWindow(settingsDialog_);
         }
-        modal_ = false;
-        PostMessageW(window_, settingsClosed, 0, 0);
+        else
+        {
+            settingsDialog_ = OpenLauncherSettings(settings_, plugins_.List(), [this](const Settings& updated) {
+                if (const auto error = ApplySettings(updated))
+                    return error;
+                ApplyLanguage();
+                ApplyPalette();
+                UpdateResults();
+                return static_cast<const wchar_t*>(nullptr);
+            });
+        }
+        if (settingsDialog_ && page >= 0)
+        {
+            const auto nav = GetDlgItem(settingsDialog_, IDC_SETTINGS_NAV);
+            SendMessageW(nav, LB_SETCURSEL, page, 0);
+            SendMessageW(settingsDialog_, WM_COMMAND, MAKEWPARAM(IDC_SETTINGS_NAV, LBN_SELCHANGE),
+                reinterpret_cast<LPARAM>(nav));
+        }
     }
 
     const wchar_t* ApplySettings(const Settings& updated)
@@ -1276,15 +1388,6 @@ private:
             if (settings_.hideOnBlur && !modal_ && GetForegroundWindow() != window_)
                 Hide();
             return 0;
-        case settingsClosed:
-            if (GetForegroundWindow() == window_)
-            {
-                SetFocus(edit_);
-                RedrawWindow(window_, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
-            }
-            else if (settings_.hideOnBlur)
-                Hide();
-            return 0;
         case WM_COMMAND:
             if (LOWORD(wparam) == settingsButtonId && reinterpret_cast<HWND>(lparam) == settingsButton_)
             {
@@ -1351,13 +1454,15 @@ private:
         case WM_HOTKEY:
             if (wparam == static_cast<WPARAM>(hotkeyId_) && !modal_)
             {
-                if (IsWindowVisible(window_))
+                if (IsWindowVisible(window_) && GetForegroundWindow() == window_)
                     Hide();
                 else
                     Show();
             }
             return 0;
         case WM_DESTROY:
+            if (IsWindow(settingsDialog_))
+                DestroyWindow(settingsDialog_);
             {
                 NOTIFYICONDATAW icon{ sizeof(icon) };
                 icon.hWnd = window_;
@@ -1389,6 +1494,7 @@ private:
     HWND empty_{};
     HWND close_{};
     HWND settingsButton_{};
+    HWND settingsDialog_{};
     ThemedScrollbar resultScrollbar_;
     HWND placementPreview_{};
     LauncherPlacement placement_ = LoadLauncherPlacement();
@@ -1464,6 +1570,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0)
     {
+        if (launcher.HandleSettingsInput(message))
+            continue;
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }

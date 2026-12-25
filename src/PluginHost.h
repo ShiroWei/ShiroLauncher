@@ -35,7 +35,7 @@ class PluginHost
 public:
     PluginHost();
     std::vector<PluginInfo> List() const;
-    const PluginDescriptor* Match(std::wstring_view& text, const Settings& settings) const;
+    const PluginDescriptor* Match(std::wstring_view& text, const Settings& settings, bool& ambiguous) const;
     PluginResults Query(const PluginDescriptor* selected, bool explicitQuery, const std::wstring& text,
         const Settings& settings, std::stop_token stop) const;
     int RunWindow(HINSTANCE instance, std::wstring_view command, const Settings& settings) const;
