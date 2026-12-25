@@ -37,7 +37,7 @@
 
 **搜索界面**
 
-<img src="docs/screenshots/result-menu.png" alt="搜索界面" width="208">
+<img src="docs/screenshots/search.png" alt="搜索界面" width="520">
 
 **在线翻译**
 
