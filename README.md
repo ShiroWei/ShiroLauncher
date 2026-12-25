@@ -1,8 +1,8 @@
-# ShiroLauncher
-
 <div align="center">
 
-### ShiroLauncher
+<img src="docs/icon.png" alt="ShiroLauncher" width="128">
+
+# ShiroLauncher
 
 **一款轻量、快速、可扩展的原生 Windows 启动器**
 
