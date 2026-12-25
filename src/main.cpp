@@ -453,6 +453,8 @@ private:
 
         if (const auto* web = ResultWebApp(selection))
             OpenWebApp(*web);
+        else if (const auto& id = ResultAppId(selection); !id.empty())
+            ActivatePackagedApp(id);
         else
             ExecutePath(mode_ == SearchMode::Files ? files_[selection].path : apps_[matches_[selection]].shortcut, false);
     }
@@ -468,6 +470,31 @@ private:
     const WebApp* ResultWebApp(std::size_t row) const
     {
         return mode_ == SearchMode::Apps ? apps_[matches_[row]].web : nullptr;
+    }
+
+    std::wstring_view ResultAppId(std::size_t row) const
+    {
+        return mode_ == SearchMode::Apps ? std::wstring_view(apps_[matches_[row]].appId) : std::wstring_view{};
+    }
+
+    void ActivatePackagedApp(std::wstring_view id)
+    {
+        const bool nested = modal_;
+        modal_ = true;
+        Microsoft::WRL::ComPtr<IApplicationActivationManager> manager;
+        auto status = CoCreateInstance(CLSID_ApplicationActivationManager, nullptr, CLSCTX_LOCAL_SERVER,
+            IID_PPV_ARGS(&manager));
+        if (SUCCEEDED(status))
+        {
+            CoAllowSetForegroundWindow(manager.Get(), nullptr);
+            DWORD process = 0;
+            status = manager->ActivateApplication(id.data(), nullptr, AO_NONE, &process);
+        }
+        if (SUCCEEDED(status))
+            Hide();
+        else
+            MessageBoxW(window_, I18n::packagedAppFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        modal_ = nested;
     }
 
     void OpenWebApp(const WebApp& app)
@@ -526,7 +553,8 @@ private:
             return;
 
         const auto* web = ResultWebApp(row);
-        const bool app = mode_ == SearchMode::Apps && !web;
+        const std::wstring appId(ResultAppId(row));
+        const bool app = mode_ == SearchMode::Apps && !web && appId.empty();
         // The popup runs a nested message loop. Keep the clicked path stable if results refresh.
         const auto item = mode_ == SearchMode::Apps ? apps_[matches_[row]].shortcut : files_[row].path;
         SetFocus(results_);
@@ -537,9 +565,10 @@ private:
         std::vector<ResultMenuItem> actions{ { OpenResult, I18n::resultOpen[language], L'\uE8A7' } };
         if (app)
             actions.push_back({ RunResultAsAdmin, I18n::resultRunAs[language], L'\uEA18' });
-        if (!web)
+        if (!web && appId.empty())
             actions.push_back({ RevealResult, I18n::resultReveal[language], L'\uE838', true });
-        actions.push_back({ CopyResultPath, (web ? I18n::copyUrl : I18n::resultCopyPath)[language], L'\uE8C8' });
+        if (appId.empty())
+            actions.push_back({ CopyResultPath, (web ? I18n::copyUrl : I18n::resultCopyPath)[language], L'\uE8C8' });
 
         modal_ = true;
         const auto action = ShowResultMenu(window_, anchor, actions, palette_);
@@ -547,6 +576,8 @@ private:
             return;
         if (web && action == OpenResult)
             OpenWebApp(*web);
+        else if (!appId.empty() && action == OpenResult)
+            ActivatePackagedApp(appId);
         else if (action == OpenResult || action == RunResultAsAdmin)
         {
             ExecutePath(item, action == RunResultAsAdmin);
@@ -665,8 +696,21 @@ private:
                     if (apps_[i].web)
                         continue;
                     SHFILEINFOW info{};
-                    const auto list = SHGetFileInfoW(apps_[i].shortcut.c_str(), 0, &info, sizeof(info),
-                        SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
+                    constexpr UINT flags = SHGFI_SYSICONINDEX | SHGFI_SMALLICON;
+                    DWORD_PTR list = 0;
+                    if (apps_[i].appId.empty())
+                        list = SHGetFileInfoW(apps_[i].shortcut.c_str(), 0, &info, sizeof(info), flags);
+                    else
+                    {
+                        const auto target = L"shell:AppsFolder\\" + apps_[i].appId;
+                        PIDLIST_ABSOLUTE pidl = nullptr;
+                        if (SUCCEEDED(SHParseDisplayName(target.c_str(), nullptr, &pidl, 0, nullptr)))
+                        {
+                            list = SHGetFileInfoW(reinterpret_cast<LPCWSTR>(pidl), 0, &info, sizeof(info),
+                                flags | SHGFI_PIDL);
+                            ILFree(pidl);
+                        }
+                    }
                     if (!list)
                         continue;
                     PostMessageW(window_, iconsReady, i, info.iIcon);
@@ -941,7 +985,8 @@ private:
         if (captionFont_)
             SelectObject(dc, captionFont_.get());
         SetTextColor(dc, palette_.subtitle);
-        const auto detail = web ? I18n::website[Language()] : mode_ == SearchMode::Files ? files_[index].path.c_str() :
+        const auto detail = web ? I18n::website[Language()] : !ResultAppId(index).empty() ? I18n::packagedApp[Language()] :
+            mode_ == SearchMode::Files ? files_[index].path.c_str() :
             (mode_ == SearchMode::Calculator ? I18n::copyNumber :
                 mode_ == SearchMode::Translation ? I18n::copyTranslation : I18n::application)[Language()];
         DrawTextW(dc, detail, -1, &subtitle, mode_ == SearchMode::Files ?

@@ -3,6 +3,10 @@
 #include <windows.h>
 #include <icu.h>
 #include <shlobj.h>
+#include <appmodel.h>
+#include <initguid.h>
+#include <propkey.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
@@ -173,6 +177,46 @@ std::optional<Match> Rank(std::wstring_view name, std::wstring_view query)
 }
 }
 
+static void AddPackagedApps(std::vector<WindowsApp>& apps, std::stop_token stop)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IShellItem> folder;
+    ComPtr<IEnumShellItems> entries;
+    if (FAILED(SHCreateItemInKnownFolder(FOLDERID_AppsFolder, 0, nullptr, IID_PPV_ARGS(&folder))) ||
+        FAILED(folder->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&entries))))
+        return;
+
+    ComPtr<IShellItem> item;
+    while (!stop.stop_requested() && entries->Next(1, item.ReleaseAndGetAddressOf(), nullptr) == S_OK)
+    {
+        PWSTR rawId = nullptr;
+        ComPtr<IShellItem2> properties;
+        if (FAILED(item.As(&properties)) ||
+            FAILED(properties->GetString(PKEY_AppUserModel_ID, &rawId)))
+            continue;
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> id(rawId, CoTaskMemFree);
+        if (!id)
+            continue;
+        wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1]{};
+        wchar_t application[APPLICATION_USER_MODEL_ID_MAX_LENGTH + 1]{};
+        UINT32 familySize = static_cast<UINT32>(std::size(family));
+        UINT32 applicationSize = static_cast<UINT32>(std::size(application));
+        if (ParseApplicationUserModelId(id.get(), &familySize, family, &applicationSize, application) != ERROR_SUCCESS)
+            continue;
+        UINT32 packages = 0;
+        UINT32 bufferSize = 0;
+        if (GetPackagesByPackageFamily(family, &packages, nullptr, &bufferSize, nullptr) != ERROR_INSUFFICIENT_BUFFER ||
+            !packages)
+            continue;
+
+        PWSTR rawName = nullptr;
+        const auto status = item->GetDisplayName(SIGDN_NORMALDISPLAY, &rawName);
+        const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> name(rawName, CoTaskMemFree);
+        if (SUCCEEDED(status) && name && *name)
+            apps.push_back({ name.get(), {}, {}, {}, nullptr, id.get() });
+    }
+}
+
 std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop)
 {
     std::vector<WindowsApp> apps;
@@ -197,12 +241,16 @@ std::vector<WindowsApp> IndexWindowsApps(std::stop_token stop)
         }
     }
 
+    AddPackagedApps(apps, stop);
     std::ranges::sort(apps, [](const WindowsApp& left, const WindowsApp& right) {
         const int order = CompareStringOrdinal(left.name.c_str(), -1, right.name.c_str(), -1, TRUE);
-        return order == CSTR_EQUAL ? left.shortcut.native() < right.shortcut.native() : order == CSTR_LESS_THAN;
+        if (order != CSTR_EQUAL)
+            return order == CSTR_LESS_THAN;
+        return left.appId == right.appId ? left.shortcut.native() < right.shortcut.native() : left.appId < right.appId;
     });
     apps.erase(std::unique(apps.begin(), apps.end(), [](const WindowsApp& left, const WindowsApp& right) {
-        return Equals(left.shortcut.native(), right.shortcut.native());
+        return left.appId.empty() && right.appId.empty() ? Equals(left.shortcut.native(), right.shortcut.native()) :
+            Equals(left.appId, right.appId);
     }), apps.end());
     if (!stop.stop_requested())
     {
