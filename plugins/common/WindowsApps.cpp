@@ -217,33 +217,77 @@ static void AddPackagedApps(std::vector<WindowsApp>& apps, PluginStop stop)
     }
 }
 
+static bool IsUninstallShortcut(std::wstring_view name)
+{
+    for (const std::wstring_view prefix : { L"卸载", L"解除安裝", L"移除安裝", L"アンインストール", L"제거 " })
+        if (name.starts_with(prefix))
+            return true;
+    constexpr std::wstring_view uninstall = L"Uninstall";
+    return name.size() >= uninstall.size() && Equals(name.substr(0, uninstall.size()), uninstall) &&
+        (name.size() == uninstall.size() || name[uninstall.size()] == L' ' || name[uninstall.size()] == L'-');
+}
+
+static void AddDesktopShortcuts(std::vector<WindowsApp>& apps, const KNOWNFOLDERID& folder, PluginStop stop)
+{
+    const auto root = ProgramsFolder(folder);
+    if (root.empty())
+        return;
+    Microsoft::WRL::ComPtr<IShellLinkW> link;
+    Microsoft::WRL::ComPtr<IPersistFile> storage;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) ||
+        FAILED(link.As(&storage)))
+        return;
+    std::error_code error;
+    for (auto it = std::filesystem::directory_iterator(root, error);
+         it != std::filesystem::directory_iterator{} && !stop.stop_requested(); it.increment(error))
+    {
+        const auto& path = it->path();
+        if (!Equals(path.extension().native(), L".lnk") || IsUninstallShortcut(path.stem().native()) ||
+            FAILED(storage->Load(path.c_str(), STGM_READ)))
+            continue;
+        wchar_t target[32768]{};
+        if (link->GetPath(target, static_cast<int>(std::size(target)), nullptr, 0) != S_OK ||
+            !Equals(std::filesystem::path(target).extension().native(), L".exe"))
+            continue;
+        const auto name = path.stem().native();
+        if (std::ranges::none_of(apps, [&](const WindowsApp& app) { return Equals(app.name, name); }))
+            apps.push_back({ name, path });
+    }
+}
+
 std::vector<WindowsApp> IndexWindowsApps(PluginStop stop, bool packaged)
 {
     std::vector<WindowsApp> apps;
-    if (!packaged)
-    for (const auto* id : std::array{ &FOLDERID_Programs, &FOLDERID_CommonPrograms })
-    {
-        if (stop.stop_requested())
-            break;
-        const auto root = ProgramsFolder(*id);
-        if (root.empty())
-            continue;
-
-        std::error_code error;
-        auto iterator = std::filesystem::recursive_directory_iterator(
-            root, std::filesystem::directory_options::skip_permission_denied, error);
-        const std::filesystem::recursive_directory_iterator end;
-        while (iterator != end && !stop.stop_requested())
-        {
-            const auto& entry = *iterator;
-            if (Equals(entry.path().extension().native(), L".lnk") && entry.is_regular_file(error))
-                apps.push_back({ entry.path().stem().native(), entry.path() });
-            iterator.increment(error);
-        }
-    }
-
     if (packaged)
         AddPackagedApps(apps, stop);
+    else
+    {
+        for (const auto* id : std::array{ &FOLDERID_Programs, &FOLDERID_CommonPrograms })
+        {
+            if (stop.stop_requested())
+                break;
+            const auto root = ProgramsFolder(*id);
+            if (root.empty())
+                continue;
+            std::error_code error;
+            auto iterator = std::filesystem::recursive_directory_iterator(
+                root, std::filesystem::directory_options::skip_permission_denied, error);
+            const std::filesystem::recursive_directory_iterator end;
+            while (iterator != end && !stop.stop_requested())
+            {
+                const auto& entry = *iterator;
+                const auto& path = entry.path();
+                if (Equals(path.extension().native(), L".lnk") && !IsUninstallShortcut(path.stem().native()) &&
+                    entry.is_regular_file(error))
+                    apps.push_back({ path.stem().native(), path });
+                iterator.increment(error);
+            }
+        }
+        for (const auto* id : std::array{ &FOLDERID_Desktop, &FOLDERID_PublicDesktop })
+            if (!stop.stop_requested())
+                AddDesktopShortcuts(apps, *id, stop);
+    }
+
     std::ranges::sort(apps, [](const WindowsApp& left, const WindowsApp& right) {
         const int order = CompareStringOrdinal(left.name.c_str(), -1, right.name.c_str(), -1, TRUE);
         if (order != CSTR_EQUAL)
