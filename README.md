@@ -54,7 +54,7 @@ ShiroLauncher 是一个原生 Windows x64 启动器。按 `Alt + Space` 唤出�
 
 ## 插件
 
-在「设置 → 插件」查看各插件的名称、版本、作者和日期。点击右侧开关或选中一行按空格，再点保存即可启用或停用。选择左侧的插件子项可编辑唤醒词，留空使用默认值。单词和参数之间用空格，计算器的 `=` 可以紧接算式。保存时会提示重复词及对应插件。
+右侧设置内容可连续滚动，侧栏跳到对应分组。在「设置 → 插件」查看各插件的名称、版本、作者和日期。点击右侧开关或选中一行按空格，再点保存即可启用或停用。选择左侧的插件子项可跳到唤醒词等配置，留空使用默认值。单词和参数之间用空格，计算器的 `=` 可以紧接算式。保存时会提示重复词及对应插件。
 
 | 插件 | DLL | 搜索入口 |
 | --- | --- | --- |
@@ -114,6 +114,7 @@ msbuild ShiroLauncher.sln /restore /p:RestorePackagesConfig=true /p:Configuratio
 | --- | --- | --- |
 | [PowerToys Run v0.102.0](https://github.com/microsoft/PowerToys/tree/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher) | 热键搜索窗口、Program 插件的应用发现和启动行为、通过 OLE DB 查询 Windows Search 的 `SystemIndex`。 | 使用 Windows 公共 API 独立实现。上游 Launcher 为 [MIT](https://github.com/microsoft/PowerToys/blob/9673c84ffac3bcc55e75fbecaedcda9e7d698530/src/modules/launcher/LICENSE)。 |
 | [Wox](https://github.com/Wox-launcher/Wox) | 插件化搜索提供者和带关键词的插件入口。 | 作为设计参考，当前 DLL 接口与宿主加载机制由 ShiroLauncher 实现。Wox 当前仓库采用 GPL-3.0。 |
+| [Visual Studio Code](https://github.com/microsoft/vscode) | 设置侧栏定位、连续设置正文及分组排版。 | 参考界面；设置窗口和控件用 Win32 实现。 |
 | [YYZTools](https://github.com/jearry/yyzTools) | 从启动器搜索本地文件和文件夹、从独立网页窗口使用工具。网站选择参考本机安装的 `Modules/Web` 和 `Modules/AI`。 | 文件搜索用 Win32 枚举，网页窗口用微软 WebView2 SDK，均在本工程实现。网页条目使用公开站点地址，图标由 WebView2 从站点读取，未引入模块内嵌的 PNG。YYZTools 的命令面板和文件索引引擎属于专有组件，[MIT 条款仅适用于列出的开源目录](https://github.com/jearry/yyzTools/blob/ae8680e982143d8256989440c215f9344cf031fa/LICENSE)。 |
 | [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator/tree/c1e289ff41737d939cd9893c169e6f81f7ff52bd) | 停打后翻译、`->ja` 等目标语种后缀和回车复制。 | 停打检测、命令解析、结果展示和翻译请求均在本工程实现。上游项目为 [MIT](https://github.com/N0I0C0K/PowerTranslator/blob/c1e289ff41737d939cd9893c169e6f81f7ff52bd/LICENSE)。 |
 

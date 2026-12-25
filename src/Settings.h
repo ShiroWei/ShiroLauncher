@@ -69,3 +69,4 @@ bool SaveSettings(const Settings& settings);
 HWND OpenLauncherSettings(const Settings& settings, std::vector<PluginInfo> plugins,
     std::function<const wchar_t*(const Settings&)> apply);
 void SelectLauncherSettingsTheme(HWND dialog, const std::wstring& theme);
+bool HandleLauncherSettingsInput(HWND dialog, MSG& message);

@@ -125,9 +125,7 @@ public:
     I18n::Language Language() const { return settings_.language; }
     bool HandleSettingsInput(MSG& message) const
     {
-        return IsWindow(settingsDialog_) &&
-            (message.hwnd == settingsDialog_ || IsChild(settingsDialog_, message.hwnd)) &&
-            IsDialogMessageW(settingsDialog_, &message);
+        return IsWindow(settingsDialog_) && HandleLauncherSettingsInput(settingsDialog_, message);
     }
 
     void WarmPlugins()
@@ -879,7 +877,32 @@ private:
         row.left += Dip(13);
         row.right -= Dip(13);
         const auto& result = displayed_.items[index];
-        if (settings_.showIcons && result.action != PluginAction::Copy)
+        const bool command = result.action == PluginAction::Invoke && !result.plugin;
+        if (command)
+        {
+            const int size = Dip(26);
+            const int top = (row.top + row.bottom - size) / 2;
+            RECT badge{ row.left, top, row.left + size, top + size };
+            const auto fill = Drawing::Mix(selected ? palette_.selection : palette_.results, palette_.text, 10);
+            Drawing::RoundedRect(dc, badge, fill, fill, Dip(8));
+            const auto font = CreateFontW(-Dip(15), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe MDL2 Assets");
+            if (font)
+            {
+                const auto previous = SelectObject(dc, font);
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, palette_.buttonText);
+                const wchar_t* glyph = result.value == L"plugins" ? L"\uE74C" :
+                    result.value.starts_with(L"theme:") ? L"\uE790" :
+                    result.value == L"shutdown" ? L"\uE7E8" :
+                    result.value == L"restart" ? L"\uE777" : L"\uE713";
+                DrawTextW(dc, glyph, -1, &badge, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+                SelectObject(dc, previous);
+                DeleteObject(font);
+            }
+            row.left += Dip(38);
+        }
+        else if (settings_.showIcons && result.action != PluginAction::Copy)
         {
             const int size = Dip(24);
             const int top = (row.top + row.bottom - size) / 2;
@@ -908,7 +931,8 @@ private:
         SetTextColor(dc, selected ? palette_.selectedText : palette_.text);
         const auto& name = ResultTitle(index);
         const int center = (row.top + row.bottom) / 2;
-        RECT title{ row.left, center - Dip(19), row.right, center + Dip(3) };
+        RECT title{ row.left, result.subtitle.empty() ? row.top : center - Dip(19), row.right,
+            result.subtitle.empty() ? row.bottom : center + Dip(3) };
         RECT subtitle{ row.left, center + Dip(2), row.right, center + Dip(19) };
         constexpr UINT textFlags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
         DrawTextW(dc, name.c_str(), -1, &title, textFlags);
