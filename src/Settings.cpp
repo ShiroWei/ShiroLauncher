@@ -429,6 +429,7 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
         { IDC_LANGUAGE_LABEL, &I18n::languageLabel }, { IDC_THEME_LABEL, &I18n::theme },
         { IDC_BACKDROP_LABEL, &I18n::material }, { IDC_THEME_FOLDER_LABEL, &I18n::customThemes },
         { IDC_THEMES_FOLDER, &I18n::openFolder }, { IDC_HOTKEY_LABEL, &I18n::hotkey },
+        { IDC_RESET_HOTKEY, &I18n::resetHotkey },
         { IDC_PLUGINS_HEADING, &I18n::plugins }, { IDC_NO_PLUGINS, &I18n::noPlugins },
         { IDC_HIDE_ON_BLUR, &I18n::hideOnBlur }, { IDC_CLEAR_ON_HIDE, &I18n::clearOnHide },
         { IDC_SHOW_ICONS, &I18n::showIcons }, { IDC_START_WITH_WINDOWS, &I18n::startup },
@@ -504,7 +505,7 @@ void ShowSettingsPage(HWND dialog, DialogState& state)
     for (const int id : { IDC_APPEARANCE_HEADING, IDC_LANGUAGE_LABEL, IDC_THEME_LABEL, IDC_BACKDROP_LABEL,
              IDC_THEME_FOLDER_LABEL, IDC_LANGUAGE, IDC_THEME, IDC_BACKDROP, IDC_THEMES_FOLDER })
         ShowWindow(GetDlgItem(dialog, id), state.page == 0 ? SW_SHOWNA : SW_HIDE);
-    for (const int id : { IDC_INTERACTION_HEADING, IDC_HOTKEY_LABEL, IDC_HOTKEY,
+    for (const int id : { IDC_INTERACTION_HEADING, IDC_HOTKEY_LABEL, IDC_HOTKEY, IDC_RESET_HOTKEY,
              IDC_HIDE_ON_BLUR, IDC_CLEAR_ON_HIDE, IDC_SHOW_ICONS, IDC_START_WITH_WINDOWS })
         ShowWindow(GetDlgItem(dialog, id), state.page == 1 ? SW_SHOWNA : SW_HIDE);
     ShowWindow(GetDlgItem(dialog, IDC_PLUGINS_HEADING), state.page == 2 ? SW_SHOWNA : SW_HIDE);
@@ -588,6 +589,22 @@ void DrawField(HDC dc, HWND control, const RECT& rect, const DialogState& state)
 LRESULT CALLBACK DrawHotkeyField(HWND control, UINT message, WPARAM wparam, LPARAM lparam,
     UINT_PTR id, DWORD_PTR reference)
 {
+    if (message == WM_GETDLGCODE && lparam)
+    {
+        const auto& key = *reinterpret_cast<const MSG*>(lparam);
+        if (key.message == WM_SYSKEYDOWN && key.wParam == VK_SPACE)
+            return DLGC_WANTMESSAGE;
+    }
+    if (message == WM_SYSKEYDOWN && wparam == VK_SPACE && (GetKeyState(VK_MENU) < 0))
+    {
+        UINT flags = HOTKEYF_ALT;
+        if (GetKeyState(VK_CONTROL) < 0) flags |= HOTKEYF_CONTROL;
+        if (GetKeyState(VK_SHIFT) < 0) flags |= HOTKEYF_SHIFT;
+        SendMessageW(control, HKM_SETHOTKEY, MAKEWORD(VK_SPACE, flags), 0);
+        return 0;
+    }
+    if (message == WM_SYSCHAR && wparam == L' ')
+        return 0;
     if (message == WM_NCDESTROY)
         RemoveWindowSubclass(control, DrawHotkeyField, id);
     if (message == WM_NCPAINT)
@@ -746,7 +763,7 @@ void PaintSettings(HWND dialog, const DialogState& state)
                 write(*descriptions[row], { 152, 104 + row * 34, 351, 117 + row * 34 }, state.palette.subtitle);
         }
         else
-            write(I18n::hotkeyDetail, { 152, 104, 351, 117 }, state.palette.subtitle);
+            write(I18n::hotkeyDetail, { 152, 104, 303, 117 }, state.palette.subtitle);
     }
     auto footer = scale({ 152, 257, 466, 257 });
     ++footer.bottom;
@@ -1119,6 +1136,10 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 
     switch (LOWORD(wparam))
     {
+    case IDC_RESET_HOTKEY:
+        if (HIWORD(wparam) == BN_CLICKED)
+            SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(VK_SPACE, HOTKEYF_ALT), 0);
+        return TRUE;
     case IDC_PLUGIN_CREDENTIAL_KEY:
         if (HIWORD(wparam) == EN_SETFOCUS || HIWORD(wparam) == EN_KILLFOCUS)
             InvalidateRect(dialog, nullptr, FALSE);
