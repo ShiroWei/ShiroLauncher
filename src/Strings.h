@@ -90,6 +90,8 @@ inline constexpr Text cancel{ L"Cancel", L"取消", L"取消", L"キャンセル
 inline constexpr Text save{ L"Save changes", L"保存更改", L"儲存變更", L"変更を保存", L"변경 사항 저장" };
 inline constexpr Text pressHotkey{ L"Press a shortcut", L"按下组合键", L"按下組合鍵", L"キーの組み合わせを入力", L"키 조합을 누르세요" };
 inline constexpr Text resetHotkey{ L"Restore default", L"恢复默认", L"恢復預設", L"既定に戻す", L"기본값 복원" };
+inline constexpr Text searchSettings{ L"Search settings", L"搜索设置", L"搜尋設定", L"設定を検索", L"설정 검색" };
+inline constexpr Text noSettingsFound{ L"No settings match your search.", L"没有匹配的设置。", L"沒有符合的設定。", L"一致する設定がありません。", L"일치하는 설정이 없습니다." };
 inline constexpr Text space{ L"Space", L"空格", L"空白鍵", L"スペース", L"스페이스" };
 inline constexpr Text invalidHotkey{
     L"Choose a key with Alt, Ctrl or Shift. Windows reserves F12.",

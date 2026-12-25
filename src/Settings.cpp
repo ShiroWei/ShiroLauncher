@@ -497,11 +497,15 @@ struct DialogState
     bool translationSelected{};
     HWND viewport{};
     int scroll{};
+    std::wstring search;
+    std::map<int, int> searchOffsets;
+    int searchHeight{};
     ThemedScrollbar documentScrollbar;
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> surface{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> navigation{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HBRUSH>, decltype(&DeleteObject)> field{ nullptr, DeleteObject };
     std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)> heading{ nullptr, DeleteObject };
+    std::unique_ptr<std::remove_pointer_t<HFONT>, decltype(&DeleteObject)> labelFont{ nullptr, DeleteObject };
 };
 
 constexpr UINT showSettingsDialog = WM_APP + 1;
@@ -534,6 +538,7 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
 {
     const auto language = state.language;
     SetWindowTextW(dialog, I18n::settings[language]);
+    SendSetting(dialog, IDC_SETTINGS_SEARCH, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(I18n::searchSettings[language]));
     const std::pair<int, const I18n::Text*> captions[]{
         { IDC_APPEARANCE_HEADING, &I18n::appearance }, { IDC_INTERACTION_HEADING, &I18n::interaction },
         { IDC_LANGUAGE_LABEL, &I18n::languageLabel }, { IDC_THEME_LABEL, &I18n::theme },
@@ -542,6 +547,7 @@ void ApplyDialogLanguage(HWND dialog, const DialogState& state, const std::wstri
         { IDC_RESET_HOTKEY, &I18n::resetHotkey },
         { IDC_PLUGIN_KEYWORD_LABEL, &I18n::pluginKeyword },
         { IDC_TRANSLATION_PROVIDER_LABEL, &I18n::translationProvider },
+        { IDC_SETTINGS_SEARCH_EMPTY, &I18n::noSettingsFound },
         { IDC_PLUGINS_HEADING, &I18n::plugins }, { IDC_NO_PLUGINS, &I18n::noPlugins },
         { IDC_HIDE_ON_BLUR, &I18n::hideOnBlur }, { IDC_CLEAR_ON_HIDE, &I18n::clearOnHide },
         { IDC_SHOW_ICONS, &I18n::showIcons }, { IDC_START_WITH_WINDOWS, &I18n::startup },
@@ -665,8 +671,47 @@ constexpr DocumentControl documentControls[]{
     { IDC_PLUGIN_DETAIL, 20, 762, 313, 23 },
     { IDC_PLUGIN_KEYWORD_LABEL, 20, 799, 302, 12 }, { IDC_PLUGIN_KEYWORD, 25, 818, 136, 12 },
     { IDC_TRANSLATION_PROVIDER_LABEL, 20, 842, 302, 12 }, { IDC_TRANSLATION_PROVIDER, 20, 857, 146, 58 },
-    { IDC_PLUGIN_CREDENTIAL_LABEL, 178, 842, 146, 12 }, { IDC_PLUGIN_CREDENTIAL_KEY, 183, 860, 136, 12 }
+    { IDC_PLUGIN_CREDENTIAL_LABEL, 178, 842, 146, 12 }, { IDC_PLUGIN_CREDENTIAL_KEY, 183, 860, 136, 12 },
+    { IDC_SETTINGS_SEARCH_EMPTY, 20, 16, 310, 15 }
 };
+
+struct SearchableSetting
+{
+    int first, last;
+    const I18n::Text& title;
+    const I18n::Text& description;
+    std::wstring_view key;
+};
+
+constexpr SearchableSetting searchableSettings[]{
+    { 52, 112, I18n::theme, I18n::themeDetail, L"appearance theme dark light 深色 浅色" },
+    { 112, 172, I18n::material, I18n::backdropDetail, L"appearance backdrop material mica acrylic 透明 毛玻璃" },
+    { 172, 232, I18n::customThemes, I18n::themesDetail, L"appearance themes folder 主题" },
+    { 232, 282, I18n::languageLabel, I18n::languageDetail, L"appearance language i18n 语言" },
+    { 340, 390, I18n::hotkey, I18n::hotkeyDetail, L"interaction hotkey shortcut 热键 快捷键" },
+    { 397, 432, I18n::hideOnBlur, I18n::blurDetail, L"interaction hideOnBlur" },
+    { 432, 467, I18n::clearOnHide, I18n::clearDetail, L"interaction clearOnHide" },
+    { 467, 502, I18n::showIcons, I18n::iconsDetail, L"interaction showIcons icons 图标" },
+    { 502, 537, I18n::startup, I18n::startupDetail, L"interaction startup autostart 自启" },
+    { 560, 750, I18n::plugins, I18n::pluginIntro, L"plugins extensions 插件" },
+    { 762, 890, I18n::pluginKeyword, I18n::translationProvider, L"keyword provider mymemory deepseek 唤醒词 翻译" }
+};
+
+bool IncludesSetting(std::wstring_view text, std::wstring_view query)
+{
+    for (std::size_t i = 0; i + query.size() <= text.size(); ++i)
+        if (CompareStringOrdinal(text.data() + i, static_cast<int>(query.size()), query.data(),
+            static_cast<int>(query.size()), TRUE) == CSTR_EQUAL)
+            return true;
+    return false;
+}
+
+const SearchableSetting* SearchGroup(int y)
+{
+    const auto item = std::ranges::find_if(searchableSettings,
+        [y](const SearchableSetting& row) { return y >= row.first && y < row.last; });
+    return item == std::end(searchableSettings) ? nullptr : item;
+}
 
 int SectionTop(HWND dialog, int section)
 {
@@ -684,29 +729,41 @@ void ScrollDocument(HWND dialog, DialogState& state, int value)
         return;
     RECT client{};
     GetClientRect(state.viewport, &client);
-    const int limit = SectionTop(dialog, state.keywordRow >= 0 ? 3 : 2);
+    RECT searchSize{ 0, 0, 0, state.searchHeight };
+    MapDialogRect(dialog, &searchSize);
+    const int limit = state.search.empty() ? SectionTop(dialog, state.keywordRow >= 0 ? 3 : 2) :
+        std::max<LONG>(0, searchSize.bottom - client.bottom);
     state.scroll = std::clamp(value, 0, limit);
     SCROLLINFO info{ sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS, 0, limit + client.bottom - 1,
         static_cast<UINT>(client.bottom), state.scroll };
-    state.documentScrollbar.SetDocumentRange(info);
+    constexpr UINT moveFlags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW;
     auto batch = BeginDeferWindowPos(static_cast<int>(std::size(documentControls)));
     for (const auto& layout : documentControls)
     {
-        RECT size{ layout.x, layout.y, layout.width, layout.height };
+        int y = layout.y;
+        if (!state.search.empty() && layout.id != IDC_SETTINGS_SEARCH_EMPTY)
+        {
+            const auto group = SearchGroup(y);
+            const auto offset = group ? state.searchOffsets.find(group->first) : state.searchOffsets.end();
+            if (offset == state.searchOffsets.end())
+                continue;
+            y += offset->second;
+        }
+        RECT size{ layout.x, y, layout.width, layout.height };
         MapDialogRect(dialog, &size);
         const auto hwnd = SettingControl(dialog, layout.id);
         if (batch)
             batch = DeferWindowPos(batch, hwnd, nullptr, size.left, size.top - state.scroll,
-                size.right, size.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+                size.right, size.bottom, moveFlags);
         else
             SetWindowPos(hwnd, nullptr, size.left, size.top - state.scroll, size.right, size.bottom,
-                SWP_NOZORDER | SWP_NOACTIVATE);
+                moveFlags);
     }
     if (batch)
         EndDeferWindowPos(batch);
-    InvalidateRect(state.viewport, nullptr, FALSE);
-    state.documentScrollbar.Refresh();
+    state.documentScrollbar.SetDocumentRange(info);
     state.pluginScrollbar.Refresh();
+    RedrawWindow(state.viewport, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 LRESULT CALLBACK SettingsDocumentProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data)
@@ -758,7 +815,7 @@ LRESULT CALLBACK SettingsDocumentProc(HWND hwnd, UINT message, WPARAM wp, LPARAM
     default:
         return DefSubclassProc(hwnd, message, wp, lp);
     }
-    if (message == WM_MOUSEWHEEL || message == WM_VSCROLL)
+    if ((message == WM_MOUSEWHEEL || message == WM_VSCROLL) && state.search.empty())
     {
         int section = 0;
         while (section < 2 && state.scroll >= SectionTop(dialog, section + 1) - 8)
@@ -771,17 +828,27 @@ LRESULT CALLBACK SettingsDocumentProc(HWND hwnd, UINT message, WPARAM wp, LPARAM
         InvalidateRect(SettingControl(dialog, IDC_SETTINGS_NAV), nullptr, FALSE);
         return 0;
     }
+    if (message == WM_MOUSEWHEEL || message == WM_VSCROLL)
+        return 0;
     return DefSubclassProc(hwnd, message, wp, lp);
 }
 
 void InitializeSettingsDocument(HWND dialog, DialogState& state)
 {
-    RECT bounds{ 121, 17, 479, 254 };
+    RECT bounds{ 120, 38, 481, 254 };
     MapDialogRect(dialog, &bounds);
-    state.viewport = CreateWindowExW(WS_EX_CONTROLPARENT, L"Static", nullptr,
+    const auto instance = GetModuleHandleW(nullptr);
+    WNDCLASSW content{};
+    content.hInstance = instance;
+    content.lpszClassName = L"ShiroLauncher.SettingsDocument";
+    content.lpfnWndProc = DefWindowProcW;
+    content.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    if (!RegisterClassW(&content) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return;
+    state.viewport = CreateWindowExW(WS_EX_CONTROLPARENT | WS_EX_COMPOSITED, content.lpszClassName, nullptr,
         WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, bounds.left, bounds.top,
         bounds.right - bounds.left, bounds.bottom - bounds.top, dialog,
-        reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_SETTINGS_DOCUMENT)), GetModuleHandleW(nullptr), nullptr);
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_SETTINGS_DOCUMENT)), instance, nullptr);
     if (!state.viewport)
         return;
     SetWindowSubclass(state.viewport, SettingsDocumentProc, 10, reinterpret_cast<DWORD_PTR>(&state));
@@ -804,6 +871,75 @@ void ShowSettingsPage(HWND dialog, DialogState& state)
     ShowWindow(SettingControl(dialog, IDC_NO_PLUGINS), state.plugins.empty() ? SW_SHOWNA : SW_HIDE);
     ShowPluginCredential(dialog, state);
     ScrollDocument(dialog, state, SectionTop(dialog, state.navigationRow));
+}
+
+void UpdateSettingsFilter(HWND dialog, DialogState& state)
+{
+    wchar_t query[129]{};
+    GetSettingText(dialog, IDC_SETTINGS_SEARCH, query, static_cast<int>(std::size(query)));
+    std::wstring_view text(query);
+    const auto first = text.find_first_not_of(L" \t\u3000");
+    state.search = first == text.npos ? std::wstring_view{} :
+        text.substr(first, text.find_last_not_of(L" \t\u3000") - first + 1);
+    state.searchOffsets.clear();
+    state.searchHeight = 0;
+    if (!state.viewport)
+        return;
+    if (state.search.empty())
+    {
+        for (const auto& control : documentControls)
+            ShowWindow(SettingControl(dialog, control.id),
+                control.id == IDC_SETTINGS_SEARCH_EMPTY ? SW_HIDE : SW_SHOWNA);
+        ShowSettingsPage(dialog, state);
+        return;
+    }
+
+    int nextRow = 16;
+    const auto lang = state.language;
+    const auto plugin = std::ranges::find_if(state.plugins, [&](const PluginInfo& item) {
+        return IncludesSetting(item.id, state.search) ||
+            IncludesSetting(item.names[static_cast<std::size_t>(lang)], state.search);
+    });
+    if (plugin != state.plugins.end())
+        SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, plugin - state.plugins.begin(), 0);
+    for (const auto& row : searchableSettings)
+    {
+        if (IncludesSetting(row.title[lang], state.search) || IncludesSetting(row.description[lang], state.search) ||
+            IncludesSetting(row.key, state.search) || (row.first == 762 && plugin != state.plugins.end()))
+        {
+            if (row.first == 762 && SendSetting(dialog, IDC_PLUGIN_LIST, LB_GETCURSEL, 0, 0) == LB_ERR && !state.plugins.empty())
+            {
+                const auto translation = std::ranges::find(state.plugins, std::wstring(L"translation"), &PluginInfo::id);
+                SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL,
+                    translation == state.plugins.end() ? 0 : translation - state.plugins.begin(), 0);
+            }
+            if (row.first != 762 || !state.plugins.empty())
+            {
+                state.searchOffsets.emplace(row.first, nextRow - row.first);
+                nextRow += row.last - row.first;
+            }
+        }
+    }
+    ShowPluginCredential(dialog, state);
+    for (const auto& control : documentControls)
+    {
+        const auto group = SearchGroup(control.y);
+        bool visible = group && state.searchOffsets.contains(group->first);
+        switch (control.id)
+        {
+        case IDC_SETTINGS_SEARCH_EMPTY: visible = state.searchOffsets.empty(); break;
+        case IDC_PLUGIN_LIST: visible = visible && !state.plugins.empty(); break;
+        case IDC_NO_PLUGINS: visible = visible && state.plugins.empty(); break;
+        case IDC_PLUGIN_CREDENTIAL_KEY: visible = visible && state.CredentialVisible(); break;
+        case IDC_PLUGIN_CREDENTIAL_LABEL: visible = visible && state.CredentialVisible() && !state.translationSelected; break;
+        case IDC_TRANSLATION_PROVIDER_LABEL: case IDC_TRANSLATION_PROVIDER:
+            visible = visible && state.translationSelected;
+            break;
+        }
+        ShowWindow(SettingControl(dialog, control.id), visible ? SW_SHOWNA : SW_HIDE);
+    }
+    state.searchHeight = nextRow + 16;
+    ScrollDocument(dialog, state, 0);
 }
 
 Settings::Backdrop SelectedBackdrop(HWND dialog)
@@ -991,10 +1127,22 @@ void PaintSettings(HWND dialog, const DialogState& state)
         SelectObject(dc, reinterpret_cast<HFONT>(font));
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, state.palette.text);
-    RECT label{ 15, 23, 105, 43 };
-    MapDialogRect(dialog, &label);
-    DrawTextW(dc, I18n::settingsNavLabel[state.language], -1, &label, DT_SINGLELINE | DT_NOPREFIX);
-    RECT line{ 114, 17, 114, 254 };
+    RECT search{ 11, 9, 481, 34 };
+    MapDialogRect(dialog, &search);
+    const UINT dpi = GetDpiForWindow(dialog);
+    DrawSurface(dc, search, state.control, GetFocus() == SettingControl(dialog, IDC_SETTINGS_SEARCH) ?
+        state.palette.selectionIndicator : state.palette.divider, MulDiv(7, dpi, 96));
+    {
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        const float scale = static_cast<float>(dpi) / 96.f;
+        const float x = static_cast<float>(search.left) + 9.f * scale;
+        const float y = static_cast<float>(search.top + search.bottom) / 2.f - 5.f * scale;
+        Gdiplus::Pen pen(Drawing::Color(state.palette.subtitle), 1.4f * scale);
+        graphics.DrawEllipse(&pen, x, y, 7.f * scale, 7.f * scale);
+        graphics.DrawLine(&pen, x + 6.f * scale, y + 6.f * scale, x + 10.f * scale, y + 10.f * scale);
+    }
+    RECT line{ 114, 39, 114, 254 };
     MapDialogRect(dialog, &line);
     ++line.right;
     FillSurface(dc, line, state.palette.divider);
@@ -1021,6 +1169,14 @@ void PaintDocument(HWND viewport, HWND dialog, const DialogState& state, HDC dc)
         return rect;
     };
     const auto write = [&](const I18n::Text& text, int y) {
+        if (!state.search.empty())
+        {
+            const auto group = SearchGroup(y);
+            const auto offset = group ? state.searchOffsets.find(group->first) : state.searchOffsets.end();
+            if (offset == state.searchOffsets.end())
+                return;
+            y += offset->second;
+        }
         auto rect = scale({ 20, y, 324, y + 13 });
         SetTextColor(dc, state.palette.subtitle);
         DrawTextW(dc, text[state.language], -1, &rect, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -1030,13 +1186,15 @@ void PaintDocument(HWND viewport, HWND dialog, const DialogState& state, HDC dc)
     write(I18n::themesDetail, 184);
     write(I18n::languageDetail, 244);
     write(I18n::hotkeyDetail, 352);
-    if (state.keywordRow >= 0)
+    const auto detail = state.searchOffsets.find(762);
+    if (state.keywordRow >= 0 && (state.search.empty() || detail != state.searchOffsets.end()))
     {
+        const int y = state.search.empty() ? 0 : detail->second;
         const int radius = MulDiv(8, GetDpiForWindow(dialog), 96);
-        DrawSurface(dc, scale({ 20, 814, 166, 835 }), state.control,
+        DrawSurface(dc, scale({ 20, 814 + y, 166, 835 + y }), state.control,
             GetFocus() == SettingControl(dialog, IDC_PLUGIN_KEYWORD) ? state.palette.selectionIndicator : state.palette.line, radius);
         if (state.CredentialVisible())
-            DrawSurface(dc, scale({ 178, 856, 324, 877 }), state.control,
+            DrawSurface(dc, scale({ 178, 856 + y, 324, 877 + y }), state.control,
                 GetFocus() == SettingControl(dialog, IDC_PLUGIN_CREDENTIAL_KEY) ? state.palette.selectionIndicator : state.palette.line, radius);
     }
     RestoreDC(dc, saved);
@@ -1294,6 +1452,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         SetWindowLongPtrW(dialog, GWL_STYLE, GetWindowLongPtrW(dialog, GWL_STYLE) | WS_CLIPCHILDREN);
         state.language = settings.language;
         InitializeSettingsDocument(dialog, state);
+        SendSetting(dialog, IDC_SETTINGS_SEARCH, EM_SETLIMITTEXT, 128, 0);
+        SendSetting(dialog, IDC_SETTINGS_SEARCH, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
         SendSetting(dialog, IDC_PLUGIN_CREDENTIAL_KEY, EM_SETLIMITTEXT, 256, 0);
         SendSetting(dialog, IDC_PLUGIN_KEYWORD, EM_SETLIMITTEXT, 16, 0);
         for (const auto* option : { L"MyMemory", L"DeepSeek" })
@@ -1323,8 +1483,14 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         if (original && GetObjectW(original, sizeof(font), &font))
         {
             font.lfWeight = FW_SEMIBOLD;
-            font.lfHeight = MulDiv(font.lfHeight, 20, 9);
             font.lfQuality = CLEARTYPE_QUALITY;
+            state.labelFont.reset(CreateFontIndirectW(&font));
+            if (state.labelFont)
+                for (const int id : { IDC_THEME_LABEL, IDC_BACKDROP_LABEL, IDC_THEME_FOLDER_LABEL,
+                    IDC_LANGUAGE_LABEL, IDC_HOTKEY_LABEL, IDC_PLUGIN_KEYWORD_LABEL,
+                    IDC_PLUGIN_CREDENTIAL_LABEL, IDC_TRANSLATION_PROVIDER_LABEL })
+                    SendSetting(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(state.labelFont.get()), FALSE);
+            font.lfHeight = MulDiv(font.lfHeight, 20, 9);
             state.heading.reset(CreateFontIndirectW(&font));
             if (state.heading)
             {
@@ -1423,9 +1589,15 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             const int id = GetDlgCtrlID(control);
             if (id == IDC_SETTINGS_NAV)
                 return reinterpret_cast<INT_PTR>(visual->navigation.get());
-            const bool keyEdit = id == IDC_PLUGIN_CREDENTIAL_KEY || id == IDC_PLUGIN_KEYWORD;
+            if (id == IDC_SETTINGS_ERROR)
+            {
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, visual->palette.selectionIndicator);
+                return reinterpret_cast<INT_PTR>(visual->navigation.get());
+            }
+            const bool keyEdit = id == IDC_PLUGIN_CREDENTIAL_KEY || id == IDC_PLUGIN_KEYWORD || id == IDC_SETTINGS_SEARCH;
             SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, id == IDC_SETTINGS_ERROR ? visual->palette.selectionIndicator : visual->palette.text);
+            SetTextColor(dc, visual->palette.text);
             SetBkColor(dc, keyEdit ? visual->control : visual->surfaceColor);
             return reinterpret_cast<INT_PTR>(keyEdit ? visual->field.get() : visual->surface.get());
         }
@@ -1458,6 +1630,12 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
 
     switch (LOWORD(wparam))
     {
+    case IDC_SETTINGS_SEARCH:
+        if (HIWORD(wparam) == EN_CHANGE)
+            UpdateSettingsFilter(dialog, *visual);
+        if (HIWORD(wparam) == EN_SETFOCUS || HIWORD(wparam) == EN_KILLFOCUS)
+            InvalidateRect(dialog, nullptr, FALSE);
+        return TRUE;
     case IDC_RESET_HOTKEY:
         if (HIWORD(wparam) == BN_CLICKED)
             SendSetting(dialog, IDC_HOTKEY, HKM_SETHOTKEY, MAKEWORD(VK_SPACE, HOTKEYF_ALT), 0);
@@ -1472,6 +1650,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     case IDOK:
     {
         auto& state = *reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
+        if (!state.search.empty())
+            SetSettingText(dialog, IDC_SETTINGS_SEARCH, L"");
         const auto hotkey = SendSetting(dialog, IDC_HOTKEY, HKM_GETHOTKEY, 0, 0);
         const UINT key = LOBYTE(hotkey);
         const UINT flags = HIBYTE(hotkey);
@@ -1576,6 +1756,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
     case IDC_SETTINGS_NAV:
         if (HIWORD(wparam) == LBN_SELCHANGE)
         {
+            if (!visual->search.empty())
+                SetSettingText(dialog, IDC_SETTINGS_SEARCH, L"");
             const auto next = SendSetting(dialog, IDC_SETTINGS_NAV, LB_GETCURSEL, 0, 0);
             if (next >= 0 && next != visual->navigationRow)
             {
@@ -1600,6 +1782,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             {
                 visual->language = static_cast<I18n::Language>(choice);
                 ApplyDialogLanguage(dialog, *visual, SelectedTheme(dialog), SelectedBackdrop(dialog));
+                if (!visual->search.empty())
+                    UpdateSettingsFilter(dialog, *visual);
             }
         }
         return TRUE;
@@ -1654,6 +1838,20 @@ bool HandleLauncherSettingsInput(HWND dialog, MSG& message)
     const auto state = reinterpret_cast<DialogState*>(GetWindowLongPtrW(dialog, DWLP_USER));
     if (!state)
         return false;
+    if (message.message == WM_KEYDOWN && message.wParam == 'F' && (GetKeyState(VK_CONTROL) < 0))
+    {
+        const auto field = SettingControl(dialog, IDC_SETTINGS_SEARCH);
+        SetFocus(field);
+        SendMessageW(field, EM_SETSEL, 0, -1);
+        return true;
+    }
+    if (message.message == WM_KEYDOWN && GetFocus() == SettingControl(dialog, IDC_SETTINGS_SEARCH) &&
+        (message.wParam == VK_RETURN || (message.wParam == VK_ESCAPE && !state->search.empty())))
+    {
+        if (message.wParam == VK_ESCAPE)
+            SetSettingText(dialog, IDC_SETTINGS_SEARCH, L"");
+        return true;
+    }
     if (message.message == WM_MOUSEWHEEL && state->viewport)
     {
         const POINT point{ GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam) };
