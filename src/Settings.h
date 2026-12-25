@@ -38,6 +38,15 @@ struct PluginInfo
     std::wstring defaultPrefix;
 };
 
+enum class SettingsSection
+{
+    Common = 0,
+    Appearance,
+    Launcher,
+    Fonts,
+    Plugins
+};
+
 struct Settings
 {
     enum class Backdrop { Solid, Mica, Acrylic };
@@ -54,6 +63,9 @@ struct Settings
     std::vector<std::wstring> disabledPlugins;
     std::map<std::wstring, std::wstring, std::less<>> pluginPrefixes;
     bool useMyMemory = false;
+    bool animations = true;
+    std::wstring uiFontFamily;
+    int uiFontSize = 13;
 
     std::wstring_view PluginPrefix(std::wstring_view id, std::wstring_view fallback) const;
     const std::wstring& PluginCredential(std::wstring_view id) const;
@@ -66,7 +78,18 @@ Palette LauncherPalette(const std::wstring& theme);
 Settings LoadSettings();
 bool SaveSettings(const Settings& settings);
 
+std::wstring LauncherStartupCommand();
+bool IsLauncherStartupRegistered();
+bool SetLauncherStartup(bool enabled);
+bool RepairLauncherStartup();
+
 HWND OpenLauncherSettings(const Settings& settings, std::vector<PluginInfo> plugins,
     std::function<const wchar_t*(const Settings&)> apply);
+void SelectLauncherSettingsPage(HWND dialog, int page);
 void SelectLauncherSettingsTheme(HWND dialog, const std::wstring& theme);
 bool HandleLauncherSettingsInput(HWND dialog, MSG& message);
+
+HWND OpenNativeLauncherSettings(const Settings& settings, std::vector<PluginInfo> plugins,
+    std::function<const wchar_t*(const Settings&)> apply);
+void SelectNativeLauncherSettingsTheme(HWND dialog, const std::wstring& theme);
+bool HandleNativeLauncherSettingsInput(HWND dialog, MSG& message);

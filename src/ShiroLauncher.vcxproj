@@ -21,7 +21,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>..\plugins\common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\plugins\common;..\packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <WarningLevel>Level4</WarningLevel>
       <TreatWarningAsError>true</TreatWarningAsError>
@@ -35,7 +35,8 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Crypt32.lib;Dwmapi.lib;Gdiplus.lib;Shell32.lib;Shlwapi.lib;Ole32.lib;Imm32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Advapi32.lib;Comctl32.lib;Crypt32.lib;Dwmapi.lib;Gdiplus.lib;Shell32.lib;Shlwapi.lib;Ole32.lib;Imm32.lib;WebView2LoaderStatic.lib;WindowsApp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>..\packages\Microsoft.Web.WebView2.1.0.4402.50\build\native\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -48,13 +49,16 @@
     <ClInclude Include="SettingsMotion.h" />
     <ClCompile Include="ResultMenu.cpp" />
     <ClCompile Include="Settings.cpp" />
+    <ClCompile Include="SettingsWeb.cpp" />
     <ClInclude Include="Settings.h" />
     <ClInclude Include="ResultMenu.h" />
     <ClInclude Include="Strings.h" />
     <ClInclude Include="Drawing.h" />
     <ClInclude Include="resource.h" />
     <Manifest Include="app.manifest" />
-    <ResourceCompile Include="ShiroLauncher.rc" />
+    <ResourceCompile Include="ShiroLauncher.rc">
+      <AdditionalInputs>settingsweb\settings.html;settingsweb\settings.css;settingsweb\settings.js;%(AdditionalInputs)</AdditionalInputs>
+    </ResourceCompile>
     <Image Include="ShiroLauncher.ico" />
     <None Include="packages.config" />
   </ItemGroup>
@@ -62,6 +66,10 @@
   <ItemGroup>
     <ShiroPlugin Include="..\plugins\*\*.props" />
   </ItemGroup>
+  <Target Name="CopyWebView2Notices" AfterTargets="Build">
+    <Copy SourceFiles="..\packages\Microsoft.Web.WebView2.1.0.4402.50\LICENSE.txt;..\packages\Microsoft.Web.WebView2.1.0.4402.50\NOTICE.txt"
+          DestinationFiles="$(OutDir)WebView2-LICENSE.txt;$(OutDir)WebView2-NOTICE.txt" SkipUnchangedFiles="true" />
+  </Target>
   <Target Name="BuildShiroPlugins" AfterTargets="Build" Condition="'$(BuildPlugins)'!='false'">
     <MSBuild Projects="..\plugins\Plugin.vcxproj" RemoveProperties="OutDir" Targets="Build"
              Properties="Configuration=$(Configuration);Platform=$(Platform);PluginOutput=$([System.IO.Path]::GetFullPath('$(OutDir)'))plugins;PluginId=%(ShiroPlugin.Filename)" />
