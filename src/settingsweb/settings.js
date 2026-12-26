@@ -18,7 +18,7 @@
     ];
 
     const SETTINGS = [
-        { id: 'theme', category: 'appearance', home: true, title: 'theme', description: 'themeDetail', control: 'select', options: 'themes', keywords: 'color colours colors theme dark light 主题 颜色 配色 深色 浅色' },
+        { id: 'theme', category: 'appearance', home: true, title: 'theme', description: 'themeDetail', control: 'select', options: 'themes', keywords: 'color colours colors theme dark light nord maple atom things github 主题 颜色 配色 深色 浅色' },
         { id: 'language', category: 'appearance', home: true, title: 'languageLabel', description: 'languageDetail', control: 'select', options: 'languages', keywords: 'language locale i18n 语言 語言 言語 언어' },
         { id: 'animations', category: 'appearance', home: true, title: 'animations', description: 'animationsDetail', control: 'checkbox', keywords: 'animation animations motion transition effect 动效 动画 動畫' },
         { id: 'material', category: 'appearance', home: false, title: 'material', description: 'backdropDetail', control: 'select', options: 'materials', keywords: 'material backdrop mica acrylic solid 材质 背景 透明 云母 亚克力' },
