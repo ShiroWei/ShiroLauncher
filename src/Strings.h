@@ -45,7 +45,7 @@ inline constexpr Text appearanceIntro{ L"Choose the colors and language used in 
 inline constexpr Text interactionIntro{ L"Choose how the launcher opens and behaves.", L"设置启动器的唤出方式和日常行为。", L"設定啟動器的喚出方式和日常行為。" };
 inline constexpr Text visualStyle{ L"Display and preferences", L"显示与偏好", L"顯示與偏好" };
 inline constexpr Text launcherBehavior{ L"Launcher behavior", L"启动器行为", L"啟動器行為" };
-inline constexpr Text themeDetail{ L"Choose a light, dark or custom palette.", L"选择浅色、深色或自定义配色。", L"選擇淺色、深色或自訂配色。" };
+inline constexpr Text themeDetail{ L"Choose a built-in preset or a custom palette.", L"选择内置预设或自定义配色。", L"選擇內建預設或自訂配色。" };
 inline constexpr Text backdropDetail{ L"Choose the background material of the search window.", L"选择搜索窗口的背景材质。", L"選擇搜尋視窗的背景材質。" };
 inline constexpr Text themesDetail{ L"Manage your INI theme files.", L"管理自定义主题的 INI 文件。", L"管理自訂佈景主題的 INI 檔案。" };
 inline constexpr Text languageDetail{ L"Set the language of menus and labels.", L"更改菜单和界面文案的语言。", L"更改選單和介面文字的語言。" };

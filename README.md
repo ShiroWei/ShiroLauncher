@@ -84,8 +84,9 @@ ShiroLauncher draws inspiration from several excellent open-source projects:
 - [Visual Studio Code](https://github.com/microsoft/vscode) — Settings and extension management UI.
 - [YYZTools](https://github.com/jearry/yyzTools) — Tool entry and web app experience.
 - [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator) — Instant translation interaction.
+- [Nord](https://www.nordtheme.com/), [Maple](https://github.com/subframe7536/vscode-theme-maple), [Atom One Dark](https://github.com/atom/one-dark-syntax) / [One Light](https://github.com/atom/one-light-syntax), [Things](https://github.com/GeeseOEST/things-theme-vsc), and [GitHub VS Code Theme](https://github.com/primer/github-vscode-theme) — Built-in theme palettes.
 
-These projects have inspired parts of ShiroLauncher. All implementations are independently developed unless otherwise stated.
+These projects have inspired parts of ShiroLauncher. All implementations are independently developed unless otherwise stated. Built-in theme palettes are independently mapped with attribution; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## 🛠️ Development
 

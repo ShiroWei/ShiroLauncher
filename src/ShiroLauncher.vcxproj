@@ -69,6 +69,8 @@
   <Target Name="CopyWebView2Notices" AfterTargets="Build">
     <Copy SourceFiles="..\packages\Microsoft.Web.WebView2.1.0.4402.50\LICENSE.txt;..\packages\Microsoft.Web.WebView2.1.0.4402.50\NOTICE.txt"
           DestinationFiles="$(OutDir)WebView2-LICENSE.txt;$(OutDir)WebView2-NOTICE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="..\THIRD_PARTY_NOTICES.md"
+          DestinationFiles="$(OutDir)THIRD_PARTY_NOTICES.md" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="BuildShiroPlugins" AfterTargets="Build" Condition="'$(BuildPlugins)'!='false'">
     <MSBuild Projects="..\plugins\Plugin.vcxproj" RemoveProperties="OutDir" Targets="Build"

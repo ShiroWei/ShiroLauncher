@@ -14,6 +14,7 @@
 #include <wincrypt.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -22,6 +23,12 @@
 namespace
 {
 std::wstring SanitizeFontFamily(std::wstring value);
+
+struct NamedPalette
+{
+    const wchar_t* name;
+    Palette palette;
+};
 
 constexpr Palette light{ false, RGB(243, 243, 243), RGB(243, 243, 243), RGB(197, 197, 197),
     RGB(27, 27, 27), RGB(97, 97, 97), RGB(243, 243, 243), RGB(27, 27, 27),
@@ -32,6 +39,65 @@ constexpr Palette dark{ true, RGB(32, 32, 32), RGB(32, 32, 32), RGB(69, 69, 69),
     RGB(249, 249, 249), RGB(173, 173, 173), RGB(32, 32, 32), RGB(249, 249, 249),
     RGB(50, 50, 50), RGB(249, 249, 249), RGB(96, 205, 255), RGB(173, 173, 173), RGB(173, 173, 173),
     RGB(57, 57, 57), RGB(195, 195, 195), RGB(58, 58, 58) };
+
+// Built-in theme palettes are mapped into the launcher's 16-color surface.
+// They are inspired by the projects listed in THIRD_PARTY_NOTICES.md.
+constexpr Palette nord{ true, RGB(46, 52, 64), RGB(59, 66, 82), RGB(76, 86, 106),
+    RGB(236, 239, 244), RGB(136, 192, 208), RGB(46, 52, 64), RGB(216, 222, 233),
+    RGB(67, 76, 94), RGB(236, 239, 244), RGB(136, 192, 208), RGB(129, 161, 193),
+    RGB(129, 161, 193), RGB(67, 76, 94), RGB(216, 222, 233), RGB(67, 76, 94) };
+
+constexpr Palette mapleDark{ true, RGB(30, 30, 31), RGB(30, 30, 31), RGB(68, 68, 75),
+    RGB(203, 213, 225), RGB(143, 199, 255), RGB(30, 30, 31), RGB(203, 213, 225),
+    RGB(51, 65, 85), RGB(203, 213, 225), RGB(141, 190, 116), RGB(153, 153, 153),
+    RGB(153, 153, 153), RGB(68, 68, 75), RGB(203, 213, 225), RGB(45, 58, 75) };
+
+constexpr Palette mapleLight{ false, RGB(250, 250, 249), RGB(255, 255, 254), RGB(217, 222, 230),
+    RGB(71, 85, 105), RGB(5, 133, 168), RGB(255, 255, 254), RGB(71, 85, 105),
+    RGB(225, 231, 219), RGB(71, 85, 105), RGB(133, 152, 124), RGB(128, 128, 128),
+    RGB(128, 128, 128), RGB(217, 223, 211), RGB(71, 85, 105), RGB(225, 231, 219) };
+
+constexpr Palette atomDark{ true, RGB(40, 44, 52), RGB(40, 44, 52), RGB(62, 68, 81),
+    RGB(171, 178, 191), RGB(97, 175, 239), RGB(40, 44, 52), RGB(171, 178, 191),
+    RGB(62, 68, 81), RGB(255, 255, 255), RGB(97, 175, 239), RGB(92, 99, 112),
+    RGB(127, 132, 142), RGB(62, 68, 81), RGB(171, 178, 191), RGB(62, 68, 81) };
+
+constexpr Palette atomLight{ false, RGB(250, 250, 250), RGB(255, 255, 255), RGB(219, 219, 220),
+    RGB(56, 58, 66), RGB(64, 120, 242), RGB(250, 250, 250), RGB(56, 58, 66),
+    RGB(229, 229, 230), RGB(56, 58, 66), RGB(64, 120, 242), RGB(160, 161, 167),
+    RGB(105, 108, 119), RGB(219, 219, 220), RGB(56, 58, 66), RGB(229, 229, 230) };
+
+constexpr Palette thingsLight{ false, RGB(255, 255, 255), RGB(255, 255, 255), RGB(235, 237, 240),
+    RGB(34, 34, 34), RGB(46, 128, 242), RGB(255, 255, 255), RGB(34, 34, 34),
+    RGB(226, 229, 233), RGB(34, 34, 34), RGB(46, 128, 242), RGB(112, 112, 112),
+    RGB(112, 112, 112), RGB(235, 237, 240), RGB(112, 112, 112), RGB(246, 247, 248) };
+
+constexpr Palette thingsDark{ true, RGB(28, 33, 39), RGB(28, 33, 39), RGB(53, 57, 62),
+    RGB(218, 218, 218), RGB(2, 122, 255), RGB(28, 33, 39), RGB(218, 218, 218),
+    RGB(44, 49, 60), RGB(218, 218, 218), RGB(2, 122, 255), RGB(102, 102, 102),
+    RGB(102, 102, 102), RGB(53, 57, 62), RGB(218, 218, 218), RGB(40, 44, 52) };
+
+constexpr Palette githubLight{ false, RGB(255, 255, 255), RGB(250, 251, 252), RGB(225, 228, 232),
+    RGB(36, 41, 46), RGB(33, 136, 255), RGB(255, 255, 255), RGB(36, 41, 46),
+    RGB(226, 229, 233), RGB(47, 54, 61), RGB(33, 136, 255), RGB(106, 115, 125),
+    RGB(106, 115, 125), RGB(225, 228, 232), RGB(88, 96, 105), RGB(209, 213, 218) };
+
+constexpr Palette githubDark{ true, RGB(36, 41, 46), RGB(47, 54, 61), RGB(68, 77, 86),
+    RGB(225, 228, 232), RGB(121, 184, 255), RGB(36, 41, 46), RGB(225, 228, 232),
+    RGB(57, 65, 74), RGB(225, 228, 232), RGB(249, 130, 108), RGB(149, 157, 165),
+    RGB(149, 157, 165), RGB(68, 77, 86), RGB(209, 213, 218), RGB(47, 54, 61) };
+
+constexpr NamedPalette builtinThemes[]{
+    { L"Nord", nord },
+    { L"Maple Dark", mapleDark },
+    { L"Maple Light", mapleLight },
+    { L"Atom One Dark", atomDark },
+    { L"Atom One Light", atomLight },
+    { L"Things Light", thingsLight },
+    { L"Things Dark", thingsDark },
+    { L"GitHub Light", githubLight },
+    { L"GitHub Dark", githubDark }
+};
 
 constexpr const wchar_t* backdropNames[]{ L"Solid", L"Mica", L"Acrylic" };
 constexpr I18n::Text backdropLabels[]{ I18n::solid, I18n::mica, I18n::acrylic };
@@ -151,6 +217,9 @@ std::filesystem::path ThemesFolder()
 std::vector<std::wstring> ListThemes()
 {
     std::vector<std::wstring> names{ L"Light", L"Dark" };
+    for (const auto& theme : builtinThemes)
+        names.emplace_back(theme.name);
+    const auto builtinCount = names.size();
     const auto folder = ThemesFolder();
     if (folder.empty())
         return names;
@@ -168,7 +237,7 @@ std::vector<std::wstring> ListThemes()
         }
         entry.increment(error);
     }
-    std::sort(names.begin() + 2, names.end());
+    std::sort(names.begin() + static_cast<std::ptrdiff_t>(builtinCount), names.end());
     return names;
 }
 
@@ -186,6 +255,9 @@ Palette LauncherPalette(const std::wstring& theme)
         return dark;
     if (SameName(theme, L"Light"))
         return light;
+    for (const auto& entry : builtinThemes)
+        if (SameName(theme, entry.name))
+            return entry.palette;
 
     const auto folder = ThemesFolder();
     const std::filesystem::path name(theme);

@@ -84,8 +84,9 @@ ShiroLauncher 从以下优秀开源项目中获得启发：
 - [Visual Studio Code](https://github.com/microsoft/vscode) — 设置与扩展管理界面。
 - [YYZTools](https://github.com/jearry/yyzTools) — 工具入口与网页应用体验。
 - [PowerTranslator](https://github.com/N0I0C0K/PowerTranslator) — 即时翻译交互设计。
+- [Nord](https://www.nordtheme.com/)、[Maple](https://github.com/subframe7536/vscode-theme-maple)、[Atom One Dark](https://github.com/atom/one-dark-syntax) / [One Light](https://github.com/atom/one-light-syntax)、[Things](https://github.com/GeeseOEST/things-theme-vsc)、[GitHub VS Code 主题](https://github.com/primer/github-vscode-theme) — 内置主题配色。
 
-感谢这些优秀项目带来的启发。除另有说明外，所有实现均为独立开发。
+感谢这些优秀项目带来的启发。除另有说明外，所有实现均为独立开发。内置主题配色为独立映射并注明来源，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 ## 🛠️ 开发信息
 
