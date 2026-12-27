@@ -1566,6 +1566,9 @@ private:
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
 {
+    // Electron-based host tools may set this. If the launcher inherits it, launched
+    // Electron apps run as Node and exit without showing a window.
+    SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", nullptr);
     const ComApartment apartment;
     if (!apartment.Succeeded())
         return 1;
