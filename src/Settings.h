@@ -62,6 +62,7 @@ struct Settings
     std::map<std::wstring, std::wstring, std::less<>> pluginCredentials;
     std::vector<std::wstring> disabledPlugins;
     std::map<std::wstring, std::wstring, std::less<>> pluginPrefixes;
+    std::map<std::wstring, std::map<std::wstring, bool, std::less<>>, std::less<>> pluginOptions;
     bool useMyMemory = false;
     bool animations = true;
     std::wstring uiFontFamily;
@@ -69,6 +70,7 @@ struct Settings
 
     std::wstring_view PluginPrefix(std::wstring_view id, std::wstring_view fallback) const;
     const std::wstring& PluginCredential(std::wstring_view id) const;
+    bool PluginOption(std::wstring_view id, std::wstring_view key, bool fallback) const;
     bool PluginEnabled(std::wstring_view id) const;
 };
 

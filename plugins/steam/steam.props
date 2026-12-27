@@ -1,0 +1,9 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PluginLibraries>Advapi32.lib;Shell32.lib</PluginLibraries>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="steam\Plugin.cpp" />
+    <ClCompile Include="steam\SteamLibrary.cpp" />
+  </ItemGroup>
+</Project>
