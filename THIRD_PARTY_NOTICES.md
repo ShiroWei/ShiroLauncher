@@ -25,3 +25,10 @@ affiliated with ShiroLauncher.
 Nord, Maple, Atom, Things, GitHub, and other project names are trademarks or
 service marks of their respective owners and are used only to identify the
 source of inspiration.
+
+## Game platform integration
+
+Steam is a trademark of Valve Corporation. WeGame is a trademark of Tencent.
+ShiroLauncher is not affiliated with or endorsed by Valve or Tencent; these
+names are used only to identify the local game libraries that the optional
+plugins can search.

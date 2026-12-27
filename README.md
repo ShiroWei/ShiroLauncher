@@ -24,8 +24,9 @@
 ## ✨ Features
 
 - **Application Search** — Search and launch local apps with Chinese pinyin and initials support.
-- **Launch Feedback** — Optional progress toast while apps start, controlled per plugin.
+- **Launch Feedback** — Optional starting notification that disappears when the app window appears, controlled per plugin.
 - **Steam Games** — Search and launch installed Steam games from your library.
+- **WeGame Games** — Search and launch games installed in your WeGame library, including Chinese names and pinyin search.
 - **File Search** — Find local files quickly with Windows Search.
 - **Translation** — Translate as you type with multiple languages and providers.
 - **Calculator** — Evaluate math expressions directly in the search box.
@@ -44,6 +45,10 @@
 **Steam Games**
 
 <img src="docs/screenshots/steam.png" alt="Steam game search" width="520">
+
+**WeGame Games**
+
+<img src="docs/screenshots/wegame.png" alt="WeGame game search" width="520">
 
 **Translation**
 
