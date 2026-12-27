@@ -5,12 +5,13 @@
 #include "Strings.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cwchar>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
-// Small, non-activating progress toast used while an app is being started.
+// Small, non-activating start notification. It stays visible until the launched
+// app window appears, with a short minimum display time and a bounded timeout.
 class LaunchToast
 {
 public:
@@ -67,7 +68,7 @@ public:
         font_ = CreateFontIndirectW(&details);
 
         const int width = Scale(360);
-        const int height = Scale(56);
+        const int height = Scale(44);
         MONITORINFO monitor{ sizeof(monitor) };
         RECT work{};
         const HMONITOR screen = MonitorFromWindow(anchor, MONITOR_DEFAULTTONEAREST);
@@ -82,10 +83,20 @@ public:
         DwmSetWindowAttribute(window_, DWMWA_BORDER_COLOR, &palette_.line, sizeof(palette_.line));
         if (!dwmRounded_)
             SetWindowRgn(window_, CreateRoundRectRgn(0, 0, width + 1, height + 1, Scale(28), Scale(28)), TRUE);
+
+        foreground_ = GetForegroundWindow();
+        existingWindows_.clear();
+        EnumWindows([](HWND window, LPARAM data) -> BOOL {
+            auto* self = reinterpret_cast<LaunchToast*>(data);
+            if (IsWindowVisible(window))
+                self->existingWindows_.insert(window);
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(this));
+
         SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ShowWindow(window_, SW_SHOWNOACTIVATE);
         shownAt_ = GetTickCount64();
-        SetTimer(window_, timerId, 16, nullptr);
+        SetTimer(window_, timerId, 50, nullptr);
         InvalidateRect(window_, nullptr, TRUE);
     }
 
@@ -114,7 +125,8 @@ public:
 
 private:
     static constexpr UINT_PTR timerId = 1;
-    static constexpr ULONGLONG durationMs = 3000;
+    static constexpr ULONGLONG minVisibleMs = 350;
+    static constexpr ULONGLONG maxDurationMs = 8000;
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
     {
@@ -137,10 +149,9 @@ private:
         case WM_TIMER:
             if (wparam == timerId)
             {
-                if (GetTickCount64() - self->shownAt_ >= durationMs)
+                const ULONGLONG elapsed = GetTickCount64() - self->shownAt_;
+                if (elapsed >= maxDurationMs || (elapsed >= minVisibleMs && self->AppWindowAppeared()))
                     self->Hide();
-                else
-                    InvalidateRect(window, nullptr, FALSE);
             }
             return 0;
         case WM_NCHITTEST:
@@ -155,6 +166,51 @@ private:
 
     int Scale(int value) const { return MulDiv(value, dpi_, 96); }
 
+    bool IsAppWindow(HWND window) const
+    {
+        if (!window || window == window_ || !IsWindowVisible(window))
+            return false;
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (process == GetCurrentProcessId())
+            return false;
+        wchar_t className[128]{};
+        if (!GetClassNameW(window, className, static_cast<int>(std::size(className))))
+            return false;
+        const std::wstring_view name(className);
+        if (name == L"Shell_TrayWnd" || name == L"Shell_SecondaryTrayWnd" || name == L"Progman" ||
+            name == L"WorkerW" || name == L"Shell_InputSwitchTopLevelWindow" ||
+            name == L"TaskListThumbnailWnd")
+            return false;
+        DWORD cloaked = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
+            return false;
+        RECT bounds{};
+        if (!GetWindowRect(window, &bounds) || bounds.right <= bounds.left || bounds.bottom <= bounds.top)
+            return false;
+        return GetWindowTextLengthW(window) > 0;
+    }
+
+    bool AppWindowAppeared() const
+    {
+        const HWND foreground = GetForegroundWindow();
+        if (foreground && foreground != foreground_ && IsAppWindow(foreground))
+            return true;
+        struct Search
+        {
+            const LaunchToast* self;
+            bool found{};
+        } search{ this };
+        EnumWindows([](HWND window, LPARAM data) -> BOOL {
+            auto* state = reinterpret_cast<Search*>(data);
+            if (state->self->existingWindows_.contains(window) || !state->self->IsAppWindow(window))
+                return TRUE;
+            state->found = true;
+            return FALSE;
+        }, reinterpret_cast<LPARAM>(&search));
+        return search.found;
+    }
+
     void Paint(HWND window) const
     {
         PAINTSTRUCT paint{};
@@ -166,8 +222,7 @@ private:
         if (!dwmRounded_)
             Drawing::RoundedRect(dc, client, palette_.results, palette_.line, Scale(28));
 
-        RECT text{ client.left + Scale(18), client.top + Scale(8), client.right - Scale(18),
-            client.bottom - Scale(22) };
+        RECT text{ client.left + Scale(18), client.top, client.right - Scale(18), client.bottom };
         const int saved = SaveDC(dc);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, palette_.text);
@@ -176,19 +231,6 @@ private:
         if (previous)
             SelectObject(dc, previous);
         RestoreDC(dc, saved);
-
-        const int trackHeight = Scale(4);
-        const int trackTop = client.bottom - Scale(14);
-        RECT track{ client.left + Scale(18), trackTop, client.right - Scale(18), trackTop + trackHeight };
-        Drawing::RoundedRect(dc, track, palette_.divider, palette_.divider, trackHeight);
-        const int width = track.right - track.left;
-        const int segment = std::max(Scale(36), width / 4);
-        const int range = std::max(0, width - segment);
-        const double phase = static_cast<double>(GetTickCount64() - shownAt_) / 1500.0;
-        const double wave = 0.5 - 0.5 * std::cos(phase * 6.283185307179586);
-        const int x = track.left + static_cast<int>(range * wave);
-        RECT bar{ x, track.top, x + segment, track.bottom };
-        Drawing::RoundedRect(dc, bar, palette_.selectionIndicator, palette_.selectionIndicator, trackHeight);
         EndPaint(window, &paint);
     }
 
@@ -198,5 +240,7 @@ private:
     Palette palette_{};
     int dpi_ = 96;
     ULONGLONG shownAt_{};
+    HWND foreground_{};
+    std::unordered_set<HWND> existingWindows_;
     bool dwmRounded_{};
 };
