@@ -204,7 +204,7 @@ inline constexpr Text noKeyword{ L"No keyword (matches names directly)", L"无�
 inline constexpr Text pluginEnabled{ L"Enabled", L"启用", L"啟用" };
 inline constexpr Text pluginEnabledDetail{ L"Include this plugin in search.", L"让此插件参与搜索。", L"讓此外掛程式參與搜尋。" };
 inline constexpr Text pluginLaunchFeedback{ L"Show launch feedback", L"显示启动提示", L"顯示啟動提示", L"起動フィードバックを表示", L"실행 피드백 표시" };
-inline constexpr Text pluginLaunchFeedbackDetail{ L"Show a small starting notification that disappears when the app window appears. Applies only to this plugin.", L"应用启动时显示轻量提示，应用窗口出现后自动消失。仅作用于当前插件。", L"應用程式啟動時顯示輕量提示，應用程式視窗出現後自動消失。僅作用於目前外掛程式。", L"アプリの起動中に小さな通知を表示し、アプリのウィンドウが表示されたら自動的に消えます。このプラグインにのみ適用されます。", L"앱을 시작하는 동안 작은 알림을 표시하며, 앱 창이 나타나면 자동으로 사라집니다. 이 플러그인에만 적용됩니다." };
+inline constexpr Text pluginLaunchFeedbackDetail{ L"Show a small animated loading indicator while an app starts; it disappears when the app window appears. Applies only to this plugin.", L"应用启动时显示轻量动画提示，应用窗口出现后自动消失。仅作用于当前插件。", L"應用程式啟動時顯示輕量動畫提示，應用程式視窗出現後自動消失。僅作用於目前外掛程式。", L"アプリの起動中に小さなアニメーション表示を出し、アプリのウィンドウが表示されたら自動的に消えます。このプラグインにのみ適用されます。", L"앱을 시작하는 동안 작은 애니메이션 표시를 보여 주며, 앱 창이 나타나면 자동으로 사라집니다. 이 플러그인에만 적용됩니다." };
 inline constexpr Text translationProviderDetail{ L"Choose the translation service used by this plugin.", L"选择此插件使用的翻译服务。", L"選擇此外掛程式使用的翻譯服務。" };
 inline constexpr Text apiKeyPlaceholder{ L"Enter a DeepSeek API key", L"输入 DeepSeek API 密钥", L"輸入 DeepSeek API 金鑰" };
 inline constexpr Text pluginConfiguration{ L"Configuration", L"配置", L"設定" };

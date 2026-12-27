@@ -5,6 +5,7 @@
 #include "Strings.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cwchar>
 #include <string>
 #include <string_view>
@@ -68,7 +69,7 @@ public:
         font_ = CreateFontIndirectW(&details);
 
         const int width = Scale(360);
-        const int height = Scale(44);
+        const int height = Scale(56);
         MONITORINFO monitor{ sizeof(monitor) };
         RECT work{};
         const HMONITOR screen = MonitorFromWindow(anchor, MONITOR_DEFAULTTONEAREST);
@@ -96,7 +97,7 @@ public:
         SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ShowWindow(window_, SW_SHOWNOACTIVATE);
         shownAt_ = GetTickCount64();
-        SetTimer(window_, timerId, 50, nullptr);
+        SetTimer(window_, timerId, 16, nullptr);
         InvalidateRect(window_, nullptr, TRUE);
     }
 
@@ -152,6 +153,8 @@ private:
                 const ULONGLONG elapsed = GetTickCount64() - self->shownAt_;
                 if (elapsed >= maxDurationMs || (elapsed >= minVisibleMs && self->AppWindowAppeared()))
                     self->Hide();
+                else
+                    InvalidateRect(window, nullptr, FALSE);
             }
             return 0;
         case WM_NCHITTEST:
@@ -222,7 +225,8 @@ private:
         if (!dwmRounded_)
             Drawing::RoundedRect(dc, client, palette_.results, palette_.line, Scale(28));
 
-        RECT text{ client.left + Scale(18), client.top, client.right - Scale(18), client.bottom };
+        RECT text{ client.left + Scale(18), client.top + Scale(8), client.right - Scale(18),
+            client.bottom - Scale(22) };
         const int saved = SaveDC(dc);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, palette_.text);
@@ -231,6 +235,19 @@ private:
         if (previous)
             SelectObject(dc, previous);
         RestoreDC(dc, saved);
+
+        const int trackHeight = Scale(4);
+        const int trackTop = client.bottom - Scale(14);
+        RECT track{ client.left + Scale(18), trackTop, client.right - Scale(18), trackTop + trackHeight };
+        Drawing::RoundedRect(dc, track, palette_.divider, palette_.divider, trackHeight);
+        const int width = track.right - track.left;
+        const int segment = std::max(Scale(36), width / 4);
+        const int range = std::max(0, width - segment);
+        const double phase = static_cast<double>(GetTickCount64() - shownAt_) / 1500.0;
+        const double wave = 0.5 - 0.5 * std::cos(phase * 6.283185307179586);
+        const int x = track.left + static_cast<int>(range * wave);
+        RECT bar{ x, track.top, x + segment, track.bottom };
+        Drawing::RoundedRect(dc, bar, palette_.selectionIndicator, palette_.selectionIndicator, trackHeight);
         EndPaint(window, &paint);
     }
 
