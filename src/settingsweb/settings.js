@@ -49,7 +49,8 @@
         translate: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.2h4.3M4.15 2v1.2M2.7 6.2c1.1-1.3 1.9-2.7 2.3-4.2M2.4 4.4c.5 1 1.3 1.8 2.4 2.3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"></path><path d="M8.2 9.2h5.1M10.75 7.5v1.7M8 13.3l2.2-5.8 2.2 5.8M8.8 11.6h3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>',
         calculator: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="1.8" width="9.6" height="12.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.25"></rect><rect x="4.6" y="3.2" width="6.8" height="2.2" rx="0.3" fill="none" stroke="currentColor" stroke-width="1.1"></rect><circle cx="5.4" cy="8" r="0.65" fill="currentColor"></circle><circle cx="8" cy="8" r="0.65" fill="currentColor"></circle><circle cx="10.6" cy="8" r="0.65" fill="currentColor"></circle><circle cx="5.4" cy="10.8" r="0.65" fill="currentColor"></circle><circle cx="8" cy="10.8" r="0.65" fill="currentColor"></circle><circle cx="10.6" cy="10.8" r="0.65" fill="currentColor"></circle></svg>',
         plugin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 2.2h3.6v2.1c0 .5-.4.9-.9.9-.4 0-.8.3-.8.8s.4.8.8.8c.5 0 .9.4.9.9v2h-2c-.5 0-.9-.4-.9-.9 0-.4-.3-.8-.8-.8s-.8.4-.8.8c0 .5-.4.9-.9.9h-2V6.2c0-.5.4-.9.9-.9h2c.5 0 .9-.4.9-.9V2.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"></path></svg>',
-        controller: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 5.2h9.6c1.1 0 1.9.8 2.1 1.9l.4 2.5c.2 1.1-.5 2.1-1.6 2.3-.8.1-1.5-.3-2.1-.9l-.7-.7H4.7l-.7.7c-.6.6-1.3 1-2.1.9-1.1-.2-1.8-1.2-1.6-2.3l.4-2.5C1.3 6 2.1 5.2 3.2 5.2z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"></path><path d="M5.1 7.4v2.2M4 8.5h2.2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"></path><circle cx="10.5" cy="7.6" r="0.7" fill="currentColor"></circle><circle cx="12" cy="9" r="0.7" fill="currentColor"></circle></svg>'
+        controller: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 5.2h9.6c1.1 0 1.9.8 2.1 1.9l.4 2.5c.2 1.1-.5 2.1-1.6 2.3-.8.1-1.5-.3-2.1-.9l-.7-.7H4.7l-.7.7c-.6.6-1.3 1-2.1.9-1.1-.2-1.8-1.2-1.6-2.3l.4-2.5C1.3 6 2.1 5.2 3.2 5.2z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"></path><path d="M5.1 7.4v2.2M4 8.5h2.2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"></path><circle cx="10.5" cy="7.6" r="0.7" fill="currentColor"></circle><circle cx="12" cy="9" r="0.7" fill="currentColor"></circle></svg>',
+        wegame: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.25"></rect><path d="M4.2 5.2l1.7 5.6L8 7.4l2.1 3.4 1.7-5.6" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"></path></svg>'
     };
 
     function svg(name, className) {
@@ -344,7 +345,8 @@
             web: 'pluginWebDescription',
             translation: 'pluginTranslationDescription',
             calculator: 'pluginCalculatorDescription',
-            steam: 'pluginSteamDescription'
+            steam: 'pluginSteamDescription',
+            wegame: 'pluginWeGameDescription'
         };
         return t(keys[plugin.id] || 'pluginIntro');
     }
@@ -358,6 +360,7 @@
             case 'translation': return 'translate';
             case 'calculator': return 'calculator';
             case 'steam': return 'controller';
+            case 'wegame': return 'wegame';
             default: return 'plugin';
         }
     }
@@ -372,10 +375,11 @@
         if (plugin.id === 'translation') terms += ' translation provider mymemory deepseek api key 翻译 翻譯 密钥 金钥';
         if (plugin.id === 'files') terms += ' file search f 文件 檔案 搜索 搜寻';
         if (plugin.id === 'web') terms += ' web website browser 网页 网站';
-        if (plugin.id === 'applications') terms += ' apps desktop 应用 程式 launch feedback toast progress 启动 提示';
-        if (plugin.id === 'packaged-apps') terms += ' packaged store 打包 商店 launch feedback toast progress 启动 提示';
+        if (plugin.id === 'applications') terms += ' apps desktop 应用 程式 launch feedback toast notification 启动 提示';
+        if (plugin.id === 'packaged-apps') terms += ' packaged store 打包 商店 launch feedback toast notification 启动 提示';
         if (plugin.id === 'calculator') terms += ' calculator calculate math 计算 算数';
-        if (plugin.id === 'steam') terms += ' steam game games library 游戏 遊戲 launch feedback toast progress 启动 提示';
+        if (plugin.id === 'steam') terms += ' steam game games library 游戏 遊戲 launch feedback toast notification 启动 提示';
+        if (plugin.id === 'wegame') terms += ' wegame tencent game games library 腾讯 游戏 遊戲 launch feedback toast notification 启动 提示';
         return terms.toLowerCase();
     }
 
@@ -641,7 +645,8 @@
     }
 
     function pluginSupportsLaunchFeedback(plugin) {
-        return plugin && (plugin.id === 'applications' || plugin.id === 'packaged-apps' || plugin.id === 'steam');
+        return plugin && (plugin.id === 'applications' || plugin.id === 'packaged-apps' ||
+            plugin.id === 'steam' || plugin.id === 'wegame');
     }
 
     function pluginLaunchFeedbackRow(plugin) {

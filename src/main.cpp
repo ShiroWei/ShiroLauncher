@@ -420,7 +420,7 @@ private:
         if (!plugin)
             return false;
         const std::wstring_view id = plugin->id;
-        if (id != L"applications" && id != L"packaged-apps" && id != L"steam")
+        if (id != L"applications" && id != L"packaged-apps" && id != L"steam" && id != L"wegame")
             return false;
         return settings_.PluginOption(id, L"launchFeedback", true);
     }
