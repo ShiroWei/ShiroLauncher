@@ -24,13 +24,14 @@
 ## ✨ Features
 
 - **Application Search** — Search and launch local apps with Chinese pinyin and initials support.
+- **Launch Feedback** — Optional progress toast while apps start, controlled per plugin.
 - **Steam Games** — Search and launch installed Steam games from your library.
 - **File Search** — Find local files quickly with Windows Search.
 - **Translation** — Translate as you type with multiple languages and providers.
 - **Calculator** — Evaluate math expressions directly in the search box.
 - **Web Apps** — Search and open common websites in dedicated windows.
 - **Plugin System** — Modular plugin architecture for independent extensions and management.
-- **Customization** — Themes, fonts, visual effects, shortcuts, and plugin settings.
+- **Customization** — Built-in themes such as Nord, Maple, Atom, Things, and GitHub, plus fonts, motion effects, shortcuts, and plugin settings.
 
 ## 🖼️ Screenshots
 
@@ -39,6 +40,10 @@
 **Search**
 
 <img src="docs/screenshots/search.png" alt="Search interface" width="520">
+
+**Steam Games**
+
+<img src="docs/screenshots/steam.png" alt="Steam game search" width="520">
 
 **Translation**
 
@@ -52,9 +57,9 @@
 
 <img src="docs/screenshots/settings.png" alt="Settings" width="520">
 
-**Extensions**
+**Plugins**
 
-<img src="docs/screenshots/plugins.png" alt="Plugin Management" width="520">
+<img src="docs/screenshots/plugins.png" alt="Plugins" width="520">
 
 </div>
 

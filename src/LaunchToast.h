@@ -30,12 +30,16 @@ public:
         type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
             return false;
-        window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED,
-            type.lpszClassName, L"", WS_POPUP, 0, 0, 100, 100, nullptr, nullptr, instance, this);
+        window_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+            type.lpszClassName, L"", WS_POPUP | WS_THICKFRAME, 0, 0, 100, 100, nullptr, nullptr, instance, this);
         if (!window_)
             return false;
         SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-        SetLayeredWindowAttributes(window_, 0, 255, LWA_ALPHA);
+        const MARGINS frame{ 1, 1, 1, 1 };
+        DwmExtendFrameIntoClientArea(window_, &frame);
+        const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+        dwmRounded_ = SUCCEEDED(DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corners, sizeof(corners)));
         return true;
     }
 
@@ -73,7 +77,11 @@ public:
             SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
         const int x = work.left + (work.right - work.left - width) / 2;
         const int y = work.bottom - height - Scale(28);
-        SetWindowRgn(window_, CreateRoundRectRgn(0, 0, width + 1, height + 1, Scale(28), Scale(28)), TRUE);
+        const BOOL dark = palette_.dark;
+        DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+        DwmSetWindowAttribute(window_, DWMWA_BORDER_COLOR, &palette_.line, sizeof(palette_.line));
+        if (!dwmRounded_)
+            SetWindowRgn(window_, CreateRoundRectRgn(0, 0, width + 1, height + 1, Scale(28), Scale(28)), TRUE);
         SetWindowPos(window_, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ShowWindow(window_, SW_SHOWNOACTIVATE);
         shownAt_ = GetTickCount64();
@@ -115,6 +123,12 @@ private:
             return DefWindowProcW(window, message, wparam, lparam);
         switch (message)
         {
+        case WM_NCCALCSIZE:
+            return 0;
+        case WM_NCACTIVATE:
+            return DefWindowProcW(window, message, wparam, -1);
+        case WM_NCPAINT:
+            return 0;
         case WM_PAINT:
             self->Paint(window);
             return 0;
@@ -147,7 +161,10 @@ private:
         const HDC dc = BeginPaint(window, &paint);
         RECT client{};
         GetClientRect(window, &client);
-        Drawing::RoundedRect(dc, client, palette_.selection, palette_.line, Scale(28));
+        SetDCBrushColor(dc, palette_.results);
+        FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        if (!dwmRounded_)
+            Drawing::RoundedRect(dc, client, palette_.results, palette_.line, Scale(28));
 
         RECT text{ client.left + Scale(18), client.top + Scale(8), client.right - Scale(18),
             client.bottom - Scale(22) };
@@ -163,8 +180,7 @@ private:
         const int trackHeight = Scale(4);
         const int trackTop = client.bottom - Scale(14);
         RECT track{ client.left + Scale(18), trackTop, client.right - Scale(18), trackTop + trackHeight };
-        Drawing::RoundedRect(dc, track, Drawing::Mix(palette_.selection, palette_.text, 18),
-            Drawing::Mix(palette_.selection, palette_.text, 18), trackHeight);
+        Drawing::RoundedRect(dc, track, palette_.divider, palette_.divider, trackHeight);
         const int width = track.right - track.left;
         const int segment = std::max(Scale(36), width / 4);
         const int range = std::max(0, width - segment);
@@ -182,4 +198,5 @@ private:
     Palette palette_{};
     int dpi_ = 96;
     ULONGLONG shownAt_{};
+    bool dwmRounded_{};
 };

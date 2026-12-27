@@ -24,13 +24,14 @@
 ## ✨ 核心功能
 
 - **应用搜索** — 快速搜索并启动本地应用，支持中文拼音及首字母匹配。
+- **启动提示** — 启动应用时显示轻量进度提示，可按插件单独关闭。
 - **Steam 游戏** — 搜索并启动 Steam 库中已安装的游戏。
 - **文件搜索** — 基于 Windows Search 快速查找本地文件。
 - **在线翻译** — 输入即翻译，支持多语言及不同翻译服务。
 - **计算器** — 在搜索框中直接计算数学表达式。
 - **网页应用** — 快速搜索并打开常用网站，支持独立浏览窗口。
 - **插件系统** — 模块化插件架构，支持独立扩展和管理。
-- **个性化设置** — 支持主题、字体、界面效果、快捷键及插件配置。
+- **个性化设置** — 内置 Nord、Maple、Atom、Things、GitHub 等主题，支持字体、界面效果、快捷键及插件配置。
 
 ## 🖼️ 界面预览
 
@@ -38,23 +39,27 @@
 
 **搜索界面**
 
-<img src="docs/screenshots/search.png" alt="搜索界面" width="520">
+<img src="docs/screenshots/search.zh.png" alt="搜索界面" width="520">
+
+**Steam 游戏**
+
+<img src="docs/screenshots/steam.zh.png" alt="Steam 游戏搜索" width="520">
 
 **在线翻译**
 
-<img src="docs/screenshots/translation.png" alt="在线翻译" width="520">
+<img src="docs/screenshots/translation.zh.png" alt="在线翻译" width="520">
 
 **网页应用**
 
-<img src="docs/screenshots/web-result.png" alt="网页应用" width="520">
+<img src="docs/screenshots/web-result.zh.png" alt="网页应用" width="520">
 
 **设置界面**
 
-<img src="docs/screenshots/settings.png" alt="设置界面" width="520">
+<img src="docs/screenshots/settings.zh.png" alt="设置界面" width="520">
 
 **插件管理**
 
-<img src="docs/screenshots/plugins.png" alt="插件管理" width="520">
+<img src="docs/screenshots/plugins.zh.png" alt="插件管理" width="520">
 
 </div>
 
