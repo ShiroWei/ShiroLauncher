@@ -257,6 +257,7 @@ const TextEntry settingsTexts[]{
     { L"pluginTranslationDescription", &I18n::pluginTranslationDescription },
     { L"pluginCalculatorDescription", &I18n::pluginCalculatorDescription },
     { L"pluginSteamDescription", &I18n::pluginSteamDescription },
+    { L"pluginWeGameDescription", &I18n::pluginWeGameDescription },
     { L"searchSettings", &I18n::searchSettings },
     { L"noSettingsFound", &I18n::noSettingsFound },
     { L"clearSearch", &I18n::clearSearch },
