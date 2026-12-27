@@ -148,6 +148,7 @@ inline constexpr Text resultCopyPath{ L"Copy path", L"复制路径", L"複製路
 inline constexpr Text resultRevealFailed{ L"Could not open the file location.", L"无法打开文件所在位置。", L"無法開啟檔案位置。" };
 inline constexpr Text resultCopyFailed{ L"Could not copy the path.", L"无法复制路径。", L"無法複製路徑。" };
 inline constexpr Text launchFailed{ L"Windows could not open this shortcut.", L"Windows 无法打开此快捷方式。", L"Windows 無法開啟此捷徑。", L"Windows がこのショートカットを開けませんでした。", L"Windows에서 이 바로 가기를 열 수 없습니다." };
+inline constexpr Text launchStarting{ L"Starting", L"正在启动", L"正在啟動", L"起動中", L"시작 중" };
 inline constexpr Text windowFailed{ L"Unable to create the launcher window.", L"无法创建启动器窗口。", L"無法建立啟動器視窗。", L"ランチャーのウィンドウを作成できませんでした。", L"런처 창을 만들 수 없습니다." };
 inline constexpr Text indexFailed{ L"Unable to start the application index.", L"无法开始建立应用索引。", L"無法開始建立應用程式索引。", L"アプリのインデックス作成を開始できませんでした。", L"앱 인덱싱을 시작할 수 없습니다." };
 inline constexpr Text plugins{ L"Plugins", L"插件", L"外掛程式", L"プラグイン", L"플러그인" };
@@ -158,6 +159,7 @@ inline constexpr Text pluginFilesDescription{ L"Find files and folders with the 
 inline constexpr Text pluginWebDescription{ L"Open built-in websites and AI tools in web windows.", L"在网页窗口中打开内置网站和 AI 工具。", L"在網頁視窗中開啟內建網站和 AI 工具。" };
 inline constexpr Text pluginTranslationDescription{ L"Translate text with the w keyword and copy the result.", L"用 w 唤醒词翻译文字并复制结果。", L"用 w 喚醒詞翻譯文字並複製結果。" };
 inline constexpr Text pluginCalculatorDescription{ L"Calculate expressions with the = keyword and copy the result.", L"用 = 唤醒词计算算式并复制结果。", L"用 = 喚醒詞計算算式並複製結果。" };
+inline constexpr Text pluginSteamDescription{ L"Search and launch games installed in your Steam library.", L"搜索并启动 Steam 库中已安装的游戏。", L"搜尋並啟動 Steam 媒體庫中已安裝的遊戲。", L"Steam ライブラリにインストールされているゲームを検索して起動します。", L"Steam 라이브러리에 설치된 게임을 검색하고 실행합니다." };
 inline constexpr Text credentialDetail{ L"Optional. Stored on this device.", L"可选，保存在本机。", L"選填，儲存在此裝置。" };
 inline constexpr Text noPlugins{ L"No plugins installed", L"尚未安装插件", L"尚未安裝外掛程式", L"プラグインがありません", L"설치된 플러그인이 없습니다" };
 inline constexpr Text queryFailed{ L"Unable to start search", L"无法开始搜索", L"無法開始搜尋" };
@@ -200,6 +202,8 @@ inline constexpr Text defaultKeywordPrefix{ L"Default:", L"默认：", L"預設�
 inline constexpr Text noKeyword{ L"No keyword (matches names directly)", L"无唤醒词（按名称直接匹配）", L"無喚醒詞（依名稱直接比對）" };
 inline constexpr Text pluginEnabled{ L"Enabled", L"启用", L"啟用" };
 inline constexpr Text pluginEnabledDetail{ L"Include this plugin in search.", L"让此插件参与搜索。", L"讓此外掛程式參與搜尋。" };
+inline constexpr Text pluginLaunchFeedback{ L"Show launch feedback", L"显示启动提示", L"顯示啟動提示", L"起動フィードバックを表示", L"실행 피드백 표시" };
+inline constexpr Text pluginLaunchFeedbackDetail{ L"Show a small progress notification while an app is starting. Applies only to this plugin.", L"应用启动时显示一个小的进度提示。仅作用于当前插件。", L"應用程式啟動時顯示一個小的進度提示。僅作用於目前外掛程式。", L"アプリの起動中に小さな進行状況通知を表示します。このプラグインにのみ適用されます。", L"앱을 시작하는 동안 작은 진행률 알림을 표시합니다. 이 플러그인에만 적용됩니다." };
 inline constexpr Text translationProviderDetail{ L"Choose the translation service used by this plugin.", L"选择此插件使用的翻译服务。", L"選擇此外掛程式使用的翻譯服務。" };
 inline constexpr Text apiKeyPlaceholder{ L"Enter a DeepSeek API key", L"输入 DeepSeek API 密钥", L"輸入 DeepSeek API 金鑰" };
 inline constexpr Text pluginConfiguration{ L"Configuration", L"配置", L"設定" };

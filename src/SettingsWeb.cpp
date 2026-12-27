@@ -256,6 +256,7 @@ const TextEntry settingsTexts[]{
     { L"pluginWebDescription", &I18n::pluginWebDescription },
     { L"pluginTranslationDescription", &I18n::pluginTranslationDescription },
     { L"pluginCalculatorDescription", &I18n::pluginCalculatorDescription },
+    { L"pluginSteamDescription", &I18n::pluginSteamDescription },
     { L"searchSettings", &I18n::searchSettings },
     { L"noSettingsFound", &I18n::noSettingsFound },
     { L"clearSearch", &I18n::clearSearch },
@@ -297,6 +298,8 @@ const TextEntry settingsTexts[]{
     { L"noKeyword", &I18n::noKeyword },
     { L"pluginEnabled", &I18n::pluginEnabled },
     { L"pluginEnabledDetail", &I18n::pluginEnabledDetail },
+    { L"pluginLaunchFeedback", &I18n::pluginLaunchFeedback },
+    { L"pluginLaunchFeedbackDetail", &I18n::pluginLaunchFeedbackDetail },
     { L"translationProvider", &I18n::translationProvider },
     { L"translationProviderDetail", &I18n::translationProviderDetail },
     { L"deepSeekKey", &I18n::deepSeekKey },
@@ -455,6 +458,16 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
         for (const auto& [id, credential] : settings.pluginCredentials)
             credentials.SetNamedValue(H(id), JsString(credential));
         object.SetNamedValue(H(L"pluginCredentials"), credentials);
+
+        JsonObject pluginOptions;
+        for (const auto& [id, options] : settings.pluginOptions)
+        {
+            JsonObject values;
+            for (const auto& [option, value] : options)
+                values.SetNamedValue(H(option), JsBool(value));
+            pluginOptions.SetNamedValue(H(id), values);
+        }
+        object.SetNamedValue(H(L"pluginOptions"), pluginOptions);
         return object;
     }
 
@@ -697,6 +710,27 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
                 const auto raw = TrimSpaces(pair.Value().GetString().c_str());
                 if (IsPluginIdentifier(id) && !raw.empty())
                     parsed.pluginCredentials.emplace(id, raw.substr(0, 1024));
+            }
+
+            parsed.pluginOptions.clear();
+            const auto options = object.GetNamedObject(H(L"pluginOptions"));
+            for (const auto& pluginPair : options)
+            {
+                const auto id = Ws(pluginPair.Key());
+                if (!IsPluginIdentifier(id))
+                    continue;
+                const auto values = pluginPair.Value().GetObject();
+                for (const auto& optionPair : values)
+                {
+                    const auto option = Ws(optionPair.Key());
+                    if (option != L"launchFeedback")
+                        continue;
+                    try
+                    {
+                        parsed.pluginOptions[id][option] = optionPair.Value().GetBoolean();
+                    }
+                    catch (...) {}
+                }
             }
             return true;
         }

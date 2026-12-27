@@ -19,6 +19,7 @@
 #include "PluginHost.h"
 #include "WindowPlacement.h"
 #include "ThemedScrollbar.h"
+#include "LaunchToast.h"
 #include "Drawing.h"
 #include "ResultMenu.h"
 #include "resource.h"
@@ -92,6 +93,7 @@ public:
     LauncherWindow& operator=(const LauncherWindow&) = delete;
     ~LauncherWindow()
     {
+        toast_.Destroy();
         if (placementPreview_)
             DestroyWindow(placementPreview_);
         if (window_)
@@ -110,9 +112,12 @@ public:
         if (!RegisterClassW(&windowClass))
             return false;
 
-        return CreateWindowExW(WS_EX_TOOLWINDOW, windowClass.lpszClassName,
+        const bool created = CreateWindowExW(WS_EX_TOOLWINDOW, windowClass.lpszClassName,
             L"ShiroLauncher", WS_POPUP | WS_THICKFRAME | WS_SYSMENU,
             0, 0, 640, searchHeight, nullptr, nullptr, instance, this) != nullptr;
+        if (created)
+            toast_.Create(instance);
+        return created;
     }
 
     bool RegisterShortcut()
@@ -407,10 +412,25 @@ private:
         if (selection < 0 || static_cast<std::size_t>(selection) >= ResultCount())
             return;
         const auto& item = displayed_.items[selection];
-        OpenItem(item.action, item.plugin, item.value);
+        OpenItem(item.action, item.plugin, item.value, item.title);
     }
 
-    void OpenItem(PluginAction action, const PluginDescriptor* plugin, std::wstring value)
+    bool ShouldShowLaunchFeedback(const PluginDescriptor* plugin) const
+    {
+        if (!plugin)
+            return false;
+        const std::wstring_view id = plugin->id;
+        if (id != L"applications" && id != L"packaged-apps" && id != L"steam")
+            return false;
+        return settings_.PluginOption(id, L"launchFeedback", true);
+    }
+
+    void ShowLaunchToast(std::wstring_view title)
+    {
+        toast_.Show(window_, settings_, palette_, title);
+    }
+
+    void OpenItem(PluginAction action, const PluginDescriptor* plugin, std::wstring value, std::wstring_view title)
     {
         if (action == PluginAction::Invoke && !plugin)
         {
@@ -419,23 +439,35 @@ private:
         }
         if (action == PluginAction::OpenFile || action == PluginAction::OpenShortcut)
         {
-            ExecutePath(value, false);
+            ExecutePath(value, false, plugin, title);
             return;
         }
         const bool nested = modal_;
         modal_ = true;
         bool success = false;
+        bool feedback = false;
         try
         {
             switch (action)
             {
             case PluginAction::Copy: success = CopyText(value); break;
-            case PluginAction::Invoke: success = plugin && plugin->invoke && plugin->invoke(value.c_str(), window_); break;
+            case PluginAction::Invoke:
+                feedback = ShouldShowLaunchFeedback(plugin);
+                if (feedback)
+                    ShowLaunchToast(title);
+                success = plugin && plugin->invoke && plugin->invoke(value.c_str(), window_);
+                if (feedback && !success)
+                    toast_.Hide();
+                break;
             case PluginAction::RunInWindow: success = plugin && StartPluginWindow(*plugin, value); break;
             default: break;
             }
         }
-        catch (...) {}
+        catch (...)
+        {
+            if (feedback)
+                toast_.Hide();
+        }
         if (success)
             Hide();
         else
@@ -444,10 +476,14 @@ private:
         modal_ = nested;
     }
 
-    void ExecutePath(std::filesystem::path path, bool elevated)
+    void ExecutePath(std::filesystem::path path, bool elevated, const PluginDescriptor* plugin,
+        std::wstring_view title)
     {
         const bool nested = modal_;
         modal_ = true;
+        const bool feedback = ShouldShowLaunchFeedback(plugin);
+        if (feedback)
+            ShowLaunchToast(title);
         SHELLEXECUTEINFOW execution{ sizeof(execution) };
         execution.fMask = SEE_MASK_FLAG_NO_UI;
         execution.hwnd = window_;
@@ -457,8 +493,13 @@ private:
         const BOOL launched = ShellExecuteExW(&execution);
         if (launched)
             Hide();
-        else if (GetLastError() != ERROR_CANCELLED)
-            MessageBoxW(window_, I18n::launchFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        else
+        {
+            if (feedback)
+                toast_.Hide();
+            if (GetLastError() != ERROR_CANCELLED)
+                MessageBoxW(window_, I18n::launchFailed[Language()], L"ShiroLauncher", MB_OK | MB_ICONERROR);
+        }
         modal_ = nested;
     }
 
@@ -492,6 +533,7 @@ private:
         const auto kind = item.action;
         const auto* plugin = item.plugin;
         const auto value = item.value;
+        const auto title = item.title;
         const auto copyText = item.copyText;
         const bool shortcut = kind == PluginAction::OpenShortcut;
         const bool path = shortcut || kind == PluginAction::OpenFile;
@@ -518,9 +560,9 @@ private:
         if (!window_)
             return;
         if (action == OpenResult)
-            OpenItem(kind, plugin, value);
+            OpenItem(kind, plugin, value, title);
         else if (action == RunResultAsAdmin)
-            ExecutePath(value, true);
+            ExecutePath(value, true, plugin, title);
         else if (action == RevealResult || action == CopyResultPath)
         {
             const auto target = shortcut ? ShortcutTarget(value) : std::filesystem::path(value);
@@ -1547,6 +1589,7 @@ private:
     int hotkeyId_ = 1;
     bool hotkeyRegistered_ = false;
     Palette palette_ = LauncherPalette(settings_.theme);
+    LaunchToast toast_;
     int fontDpi_{};
     bool composing_{};
     bool expanded_{};
@@ -1566,6 +1609,9 @@ private:
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int)
 {
+    // Electron-based host tools may set this. If the launcher inherits it, launched
+    // Electron apps run as Node and exit without showing a window.
+    SetEnvironmentVariableW(L"ELECTRON_RUN_AS_NODE", nullptr);
     const ComApartment apartment;
     if (!apartment.Succeeded())
         return 1;

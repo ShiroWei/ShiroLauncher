@@ -289,6 +289,15 @@ const std::wstring& Settings::PluginCredential(std::wstring_view id) const
     return found == pluginCredentials.end() ? empty : found->second;
 }
 
+bool Settings::PluginOption(std::wstring_view id, std::wstring_view key, bool fallback) const
+{
+    const auto plugin = pluginOptions.find(id);
+    if (plugin == pluginOptions.end())
+        return fallback;
+    const auto option = plugin->second.find(key);
+    return option == plugin->second.end() ? fallback : option->second;
+}
+
 bool Settings::PluginEnabled(std::wstring_view id) const
 {
     return std::ranges::find(disabledPlugins, id) == disabledPlugins.end();
@@ -388,6 +397,23 @@ Settings LoadSettings()
         if (!previous.empty())
             settings.pluginCredentials.emplace(L"translation", std::move(previous));
     }
+    constexpr wchar_t optionsSection[] = L"PluginOptions";
+    std::vector<wchar_t> options(32768);
+    GetPrivateProfileStringW(optionsSection, nullptr, L"", options.data(),
+        static_cast<DWORD>(options.size()), file.c_str());
+    for (const wchar_t* key = options.data(); *key; key += std::char_traits<wchar_t>::length(key) + 1)
+    {
+        std::wstring_view entry(key);
+        const auto dot = entry.find(L'.');
+        if (dot == std::wstring_view::npos)
+            continue;
+        const auto id = entry.substr(0, dot);
+        const auto option = entry.substr(dot + 1);
+        if (!IsPluginIdentifier(id) || option != L"launchFeedback")
+            continue;
+        settings.pluginOptions[std::wstring(id)][std::wstring(option)] =
+            GetPrivateProfileIntW(optionsSection, key, 1, file.c_str()) != 0;
+    }
     std::vector<wchar_t> disabled(32768);
     GetPrivateProfileStringW(L"Launcher", L"DisabledPlugins", L"", disabled.data(),
         static_cast<DWORD>(disabled.size()), file.c_str());
@@ -475,6 +501,10 @@ bool SaveSettings(const Settings& settings)
             return false;
         content += id + L"=" + protectedValue + L"\r\n";
     }
+    content += L"\r\n[PluginOptions]\r\n";
+    for (const auto& [id, options] : settings.pluginOptions)
+        for (const auto& [option, value] : options)
+            content += id + L"." + option + L"=" + (value ? L"1" : L"0") + L"\r\n";
     std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
     stream.write(reinterpret_cast<const char*>(content.data()),
         static_cast<std::streamsize>(content.size() * sizeof(wchar_t)));
@@ -1794,6 +1824,7 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             CheckedSetting(dialog, IDC_CLEAR_ON_HIDE) == BST_CHECKED,
             CheckedSetting(dialog, IDC_SHOW_ICONS) == BST_CHECKED,
             modifiers, key, SelectedBackdrop(dialog), state.language, state.credentials, state.disabled, state.keywords,
+            state.settings.pluginOptions,
             SendSetting(dialog, IDC_TRANSLATION_PROVIDER, CB_GETCURSEL, 0, 0) == 0,
             state.settings.animations, state.settings.uiFontFamily, state.settings.uiFontSize
         };

@@ -24,6 +24,7 @@
 ## ✨ Features
 
 - **Application Search** — Search and launch local apps with Chinese pinyin and initials support.
+- **Steam Games** — Search and launch installed Steam games from your library.
 - **File Search** — Find local files quickly with Windows Search.
 - **Translation** — Translate as you type with multiple languages and providers.
 - **Calculator** — Evaluate math expressions directly in the search box.

@@ -48,7 +48,8 @@
         globe: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.25"></circle><path d="M2.4 8h11.2M8 2.2c1.7 1.6 2.5 3.5 2.5 5.8S9.7 12.2 8 13.8C6.3 12.2 5.5 10.3 5.5 8S6.3 3.8 8 2.2z" fill="none" stroke="currentColor" stroke-width="1.15"></path></svg>',
         translate: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.2h4.3M4.15 2v1.2M2.7 6.2c1.1-1.3 1.9-2.7 2.3-4.2M2.4 4.4c.5 1 1.3 1.8 2.4 2.3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"></path><path d="M8.2 9.2h5.1M10.75 7.5v1.7M8 13.3l2.2-5.8 2.2 5.8M8.8 11.6h3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>',
         calculator: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="1.8" width="9.6" height="12.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.25"></rect><rect x="4.6" y="3.2" width="6.8" height="2.2" rx="0.3" fill="none" stroke="currentColor" stroke-width="1.1"></rect><circle cx="5.4" cy="8" r="0.65" fill="currentColor"></circle><circle cx="8" cy="8" r="0.65" fill="currentColor"></circle><circle cx="10.6" cy="8" r="0.65" fill="currentColor"></circle><circle cx="5.4" cy="10.8" r="0.65" fill="currentColor"></circle><circle cx="8" cy="10.8" r="0.65" fill="currentColor"></circle><circle cx="10.6" cy="10.8" r="0.65" fill="currentColor"></circle></svg>',
-        plugin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 2.2h3.6v2.1c0 .5-.4.9-.9.9-.4 0-.8.3-.8.8s.4.8.8.8c.5 0 .9.4.9.9v2h-2c-.5 0-.9-.4-.9-.9 0-.4-.3-.8-.8-.8s-.8.4-.8.8c0 .5-.4.9-.9.9h-2V6.2c0-.5.4-.9.9-.9h2c.5 0 .9-.4.9-.9V2.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"></path></svg>'
+        plugin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 2.2h3.6v2.1c0 .5-.4.9-.9.9-.4 0-.8.3-.8.8s.4.8.8.8c.5 0 .9.4.9.9v2h-2c-.5 0-.9-.4-.9-.9 0-.4-.3-.8-.8-.8s-.8.4-.8.8c0 .5-.4.9-.9.9h-2V6.2c0-.5.4-.9.9-.9h2c.5 0 .9-.4.9-.9V2.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"></path></svg>',
+        controller: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 5.2h9.6c1.1 0 1.9.8 2.1 1.9l.4 2.5c.2 1.1-.5 2.1-1.6 2.3-.8.1-1.5-.3-2.1-.9l-.7-.7H4.7l-.7.7c-.6.6-1.3 1-2.1.9-1.1-.2-1.8-1.2-1.6-2.3l.4-2.5C1.3 6 2.1 5.2 3.2 5.2z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"></path><path d="M5.1 7.4v2.2M4 8.5h2.2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"></path><circle cx="10.5" cy="7.6" r="0.7" fill="currentColor"></circle><circle cx="12" cy="9" r="0.7" fill="currentColor"></circle></svg>'
     };
 
     function svg(name, className) {
@@ -104,6 +105,15 @@
         value.disabledPlugins = Array.isArray(value.disabledPlugins) ? value.disabledPlugins.slice() : [];
         value.pluginPrefixes = Object.assign({}, value.pluginPrefixes || {});
         value.pluginCredentials = Object.assign({}, value.pluginCredentials || {});
+        value.pluginOptions = Object.assign({}, value.pluginOptions || {});
+        for (const id of Object.keys(value.pluginOptions)) {
+            const source = value.pluginOptions[id];
+            if (!source || typeof source !== 'object') {
+                delete value.pluginOptions[id];
+                continue;
+            }
+            value.pluginOptions[id] = Object.assign({}, source);
+        }
         for (const id of Object.keys(value.pluginPrefixes)) {
             const normalized = normalizeKeyword(id, value.pluginPrefixes[id]);
             if (normalized) value.pluginPrefixes[id] = normalized;
@@ -333,7 +343,8 @@
             files: 'pluginFilesDescription',
             web: 'pluginWebDescription',
             translation: 'pluginTranslationDescription',
-            calculator: 'pluginCalculatorDescription'
+            calculator: 'pluginCalculatorDescription',
+            steam: 'pluginSteamDescription'
         };
         return t(keys[plugin.id] || 'pluginIntro');
     }
@@ -346,6 +357,7 @@
             case 'web': return 'globe';
             case 'translation': return 'translate';
             case 'calculator': return 'calculator';
+            case 'steam': return 'controller';
             default: return 'plugin';
         }
     }
@@ -360,9 +372,10 @@
         if (plugin.id === 'translation') terms += ' translation provider mymemory deepseek api key 翻译 翻譯 密钥 金钥';
         if (plugin.id === 'files') terms += ' file search f 文件 檔案 搜索 搜寻';
         if (plugin.id === 'web') terms += ' web website browser 网页 网站';
-        if (plugin.id === 'applications') terms += ' apps desktop 应用 程式';
-        if (plugin.id === 'packaged-apps') terms += ' packaged store 打包 商店';
+        if (plugin.id === 'applications') terms += ' apps desktop 应用 程式 launch feedback toast progress 启动 提示';
+        if (plugin.id === 'packaged-apps') terms += ' packaged store 打包 商店 launch feedback toast progress 启动 提示';
         if (plugin.id === 'calculator') terms += ' calculator calculate math 计算 算数';
+        if (plugin.id === 'steam') terms += ' steam game games library 游戏 遊戲 launch feedback toast progress 启动 提示';
         return terms.toLowerCase();
     }
 
@@ -627,6 +640,20 @@
             ' aria-label="' + escapeHtml(t('pluginEnabled')) + '"><span class="box">' + svg('check') + '</span></label></div></div>';
     }
 
+    function pluginSupportsLaunchFeedback(plugin) {
+        return plugin && (plugin.id === 'applications' || plugin.id === 'packaged-apps' || plugin.id === 'steam');
+    }
+
+    function pluginLaunchFeedbackRow(plugin) {
+        const enabled = state.pluginOptions?.[plugin.id]?.launchFeedback !== false;
+        return '<div class="setting" data-setting-row="plugin-launch-feedback">' +
+            '<div class="setting-copy"><div class="setting-title">' + escapeHtml(t('pluginLaunchFeedback')) + '</div>' +
+            '<div class="setting-description">' + escapeHtml(t('pluginLaunchFeedbackDetail')) + '</div></div>' +
+            '<div class="setting-control checkbox-control"><label class="checkbox">' +
+            '<input type="checkbox" data-plugin-launch-feedback="' + escapeHtml(plugin.id) + '"' + (enabled ? ' checked' : '') +
+            ' aria-label="' + escapeHtml(t('pluginLaunchFeedback')) + '"><span class="box">' + svg('check') + '</span></label></div></div>';
+    }
+
     function pluginProviderRow(plugin) {
         const deepSeek = !state.useMyMemory;
         return '<div class="setting" data-setting-row="plugin-provider">' +
@@ -654,7 +681,9 @@
 
     function renderPluginDetail(plugin) {
         if (!plugin) return '';
-        let settings = pluginEnabledRow(plugin) + pluginKeywordRow(plugin);
+        let settings = pluginEnabledRow(plugin);
+        if (pluginSupportsLaunchFeedback(plugin)) settings += pluginLaunchFeedbackRow(plugin);
+        settings += pluginKeywordRow(plugin);
         if (plugin.id === 'translation') settings += pluginProviderRow(plugin) + pluginCredentialRow(plugin);
         return '<div class="plugin-hero">' + pluginIconHtml(plugin.id, true) +
             '<div class="plugin-hero-copy"><h2>' + escapeHtml(pluginName(plugin)) + '</h2>' +
@@ -742,6 +771,15 @@
         for (const [id, value] of Object.entries(state.pluginCredentials || {})) {
             if (value !== undefined && value !== null && String(value).length) credentials[id] = String(value);
         }
+        const options = {};
+        for (const [id, values] of Object.entries(state.pluginOptions || {})) {
+            if (!values || typeof values !== 'object') continue;
+            const selected = {};
+            for (const [key, value] of Object.entries(values)) {
+                if (typeof value === 'boolean') selected[key] = value;
+            }
+            if (Object.keys(selected).length) options[id] = selected;
+        }
         return {
             theme: state.theme,
             hideOnBlur: !!state.hideOnBlur,
@@ -755,6 +793,7 @@
             disabledPlugins: (state.disabledPlugins || []).slice(),
             pluginPrefixes: prefixes,
             pluginCredentials: credentials,
+            pluginOptions: options,
             animations: !!state.animations,
             uiFontFamily: String(state.uiFontFamily || ''),
             uiFontSize: Math.max(9, Math.min(18, Number(state.uiFontSize) || 13))
@@ -996,6 +1035,14 @@
             render(false);
             return;
         }
+        if (target.dataset.pluginLaunchFeedback !== undefined) {
+            const id = target.dataset.pluginLaunchFeedback;
+            state.pluginOptions = state.pluginOptions || {};
+            state.pluginOptions[id] = state.pluginOptions[id] || {};
+            state.pluginOptions[id].launchFeedback = target.checked;
+            requestApply();
+            return;
+        }
         if (target.dataset.pluginProvider !== undefined) {
             const plugin = pluginById(target.dataset.pluginProvider);
             if (!plugin) return;
@@ -1095,8 +1142,9 @@
             handleSettingChange(target);
             return;
         }
-        if (target.dataset.pluginToggle !== undefined || target.dataset.pluginProvider !== undefined ||
-            target.dataset.pluginKeyword !== undefined || target.dataset.pluginKey !== undefined) {
+        if (target.dataset.pluginToggle !== undefined || target.dataset.pluginLaunchFeedback !== undefined ||
+            target.dataset.pluginProvider !== undefined || target.dataset.pluginKeyword !== undefined ||
+            target.dataset.pluginKey !== undefined) {
             handlePluginChange(target);
         }
     });
