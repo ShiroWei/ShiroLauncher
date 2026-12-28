@@ -1,5 +1,6 @@
 #include "Settings.h"
 #include "PluginIdentifier.h"
+#include "PluginCatalog.h"
 #include "resource.h"
 
 #include <windows.h>
@@ -249,6 +250,11 @@ const TextEntry settingsTexts[]{
     { L"fonts", &I18n::fonts },
     { L"fontsIntro", &I18n::fontsIntro },
     { L"plugins", &I18n::plugins },
+    { L"pluginCategoryLaunch", &I18n::pluginCategoryLaunch },
+    { L"pluginCategoryTools", &I18n::pluginCategoryTools },
+    { L"pluginCategoryWeb", &I18n::pluginCategoryWeb },
+    { L"pluginCategoryInterface", &I18n::pluginCategoryInterface },
+    { L"pluginCategoryOther", &I18n::pluginCategoryOther },
     { L"pluginIntro", &I18n::pluginIntro },
     { L"pluginAppsDescription", &I18n::pluginAppsDescription },
     { L"pluginPackagedDescription", &I18n::pluginPackagedDescription },
@@ -271,6 +277,38 @@ const TextEntry settingsTexts[]{
     { L"languageDetail", &I18n::languageDetail },
     { L"animations", &I18n::animations },
     { L"animationsDetail", &I18n::animationsDetail },
+    { L"statusDisplay", &I18n::statusDisplay },
+    { L"headerStatusMode", &I18n::headerStatusMode },
+    { L"primaryMetric", &I18n::primaryMetric },
+    { L"secondaryMetric", &I18n::secondaryMetric },
+    { L"metricNone", &I18n::metricNone },
+    { L"metricCpu", &I18n::metricCpu },
+    { L"metricCpuClock", &I18n::metricCpuClock },
+    { L"metricMemory", &I18n::metricMemory },
+    { L"metricGpu", &I18n::metricGpu },
+    { L"metricGpuTemp", &I18n::metricGpuTemp },
+    { L"metricGpuClock", &I18n::metricGpuClock },
+    { L"metricVram", &I18n::metricVram },
+    { L"metricVramClock", &I18n::metricVramClock },
+    { L"metricGpuFan", &I18n::metricGpuFan },
+    { L"metricDisk", &I18n::metricDisk },
+    { L"metricNetwork", &I18n::metricNetwork },
+    { L"metricBattery", &I18n::metricBattery },
+    { L"meters", &I18n::metricBars },
+    { L"background", &I18n::metricBackground },
+    { L"backgroundDetail", &I18n::metricBackgroundDetail },
+    { L"headerStatusDescription", &I18n::headerStatusDescription },
+    { L"statusDetail", &I18n::statusDetail },
+    { L"statusButtons", &I18n::statusButtons },
+    { L"statusClock", &I18n::statusClock },
+    { L"statusPerformance", &I18n::statusPerformance },
+    { L"clock24Hour", &I18n::clock24Hour },
+    { L"clockSeconds", &I18n::clockSeconds },
+    { L"clockYear", &I18n::clockYear },
+    { L"clockMonth", &I18n::clockMonth },
+    { L"clockDay", &I18n::clockDay },
+    { L"clockWeekday", &I18n::clockWeekday },
+    { L"gpuTemperature", &I18n::gpuTemperature },
     { L"customThemes", &I18n::customThemes },
     { L"themesDetail", &I18n::themesDetail },
     { L"openFolder", &I18n::openFolder },
@@ -437,6 +475,7 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
         object.SetNamedValue(H(L"language"), JsNumber(static_cast<int>(settings.language)));
         object.SetNamedValue(H(L"useMyMemory"), JsBool(settings.useMyMemory));
         object.SetNamedValue(H(L"animations"), JsBool(settings.animations));
+        object.SetNamedValue(H(L"headerProvider"), JsString(settings.headerProvider));
         object.SetNamedValue(H(L"uiFontFamily"), JsString(settings.uiFontFamily));
         object.SetNamedValue(H(L"uiFontSize"), JsNumber(settings.uiFontSize));
 
@@ -498,11 +537,14 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
         {
             JsonObject object;
             object.SetNamedValue(H(L"id"), JsString(plugin.id));
+            object.SetNamedValue(H(L"category"), JsString(PluginCategory(plugin.id)));
             object.SetNamedValue(H(L"version"), JsString(plugin.version));
             object.SetNamedValue(H(L"author"), JsString(plugin.author));
             object.SetNamedValue(H(L"date"), JsString(plugin.date));
             object.SetNamedValue(H(L"credentialLabel"), JsString(plugin.credentialLabel));
             object.SetNamedValue(H(L"defaultPrefix"), JsString(plugin.defaultPrefix));
+            object.SetNamedValue(H(L"hasHeader"), JsBool(plugin.hasHeader));
+            object.SetNamedValue(H(L"hasSearch"), JsBool(plugin.hasSearch));
             JsonArray names;
             for (const auto& name : plugin.names)
                 names.Append(JsString(name));
@@ -671,6 +713,9 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
             parsed.language = static_cast<I18n::Language>(languageIndex);
             parsed.useMyMemory = JsonBool(object, L"useMyMemory", parsed.useMyMemory);
             parsed.animations = JsonBool(object, L"animations", parsed.animations);
+            const auto provider = JsonString(object, L"headerProvider", parsed.headerProvider);
+            if (provider.empty() || IsPluginIdentifier(provider))
+                parsed.headerProvider = provider;
             parsed.uiFontFamily = SanitizeUiFont(JsonString(object, L"uiFontFamily", parsed.uiFontFamily));
             parsed.uiFontSize = std::clamp(static_cast<int>(JsonNumber(object, L"uiFontSize", parsed.uiFontSize)), 9, 18);
 
@@ -724,7 +769,7 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
                 for (const auto& optionPair : values)
                 {
                     const auto option = Ws(optionPair.Key());
-                    if (option != L"launchFeedback")
+                    if (!IsPluginOption(option))
                         continue;
                     try
                     {
@@ -754,7 +799,8 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
         const bool translationPresent = std::ranges::any_of(plugins, [](const PluginInfo& plugin) {
             return plugin.id == L"translation";
         });
-        if (translationPresent && !parsed.useMyMemory && parsed.PluginCredential(L"translation").empty())
+        if (translationPresent && parsed.PluginEnabled(L"translation") &&
+            !parsed.useMyMemory && parsed.PluginCredential(L"translation").empty())
         {
             error = I18n::enterTranslationKey[language];
             return false;
@@ -762,6 +808,8 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
         for (std::size_t index = 0; index < plugins.size(); ++index)
         {
             const auto& plugin = plugins[index];
+            if (!plugin.hasSearch)
+                continue;
             auto token = TrimSpaces(parsed.PluginPrefix(plugin.id, plugin.defaultPrefix));
             if (!ValidPluginKeyword(token))
             {
@@ -773,6 +821,8 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
             for (std::size_t peerIndex = 0; peerIndex < index; ++peerIndex)
             {
                 const auto& peer = plugins[peerIndex];
+                if (!peer.hasSearch)
+                    continue;
                 const auto other = TrimSpaces(parsed.PluginPrefix(peer.id, peer.defaultPrefix));
                 if (!other.empty() && CompareStringOrdinal(token.c_str(), -1, other.c_str(), -1, TRUE) == CSTR_EQUAL)
                 {

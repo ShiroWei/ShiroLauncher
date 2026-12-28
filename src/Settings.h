@@ -36,6 +36,8 @@ struct PluginInfo
     std::array<std::wstring, 5> names;
     std::wstring version, author, date, credentialLabel;
     std::wstring defaultPrefix;
+    bool hasHeader = false;
+    bool hasSearch = true;
 };
 
 enum class SettingsSection
@@ -67,6 +69,7 @@ struct Settings
     bool animations = true;
     std::wstring uiFontFamily;
     int uiFontSize = 13;
+    std::wstring headerProvider = L"header-status";
 
     std::wstring_view PluginPrefix(std::wstring_view id, std::wstring_view fallback) const;
     const std::wstring& PluginCredential(std::wstring_view id) const;

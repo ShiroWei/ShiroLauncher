@@ -21,6 +21,7 @@
         { id: 'theme', category: 'appearance', home: true, title: 'theme', description: 'themeDetail', control: 'select', options: 'themes', keywords: 'color colours colors theme dark light nord maple atom things github 主题 颜色 配色 深色 浅色' },
         { id: 'language', category: 'appearance', home: true, title: 'languageLabel', description: 'languageDetail', control: 'select', options: 'languages', keywords: 'language locale i18n 语言 語言 言語 언어' },
         { id: 'animations', category: 'appearance', home: true, title: 'animations', description: 'animationsDetail', control: 'checkbox', keywords: 'animation animations motion transition effect 动效 动画 動畫' },
+        { id: 'headerProvider', category: 'appearance', title: 'statusDisplay', description: 'statusDetail', control: 'select', options: 'headerProviders', keywords: 'search bar status clock cpu gpu 搜索栏 时钟 性能' },
         { id: 'material', category: 'appearance', home: false, title: 'material', description: 'backdropDetail', control: 'select', options: 'materials', keywords: 'material backdrop mica acrylic solid 材质 背景 透明 云母 亚克力' },
         { id: 'customThemes', category: 'appearance', home: false, title: 'customThemes', description: 'themesDetail', control: 'action', action: 'openThemes', label: 'openFolder', keywords: 'theme folder custom themes ini 主题 文件夹 自定义' },
         { id: 'hotkey', category: 'launcher', home: true, title: 'hotkey', description: 'hotkeyDetail', control: 'hotkey', keywords: 'hotkey shortcut keybinding 快捷键 快速键 热键' },
@@ -101,6 +102,7 @@
         value.language = Math.max(0, Math.min(LANGUAGES.length - 1, Number(value.language) || 0));
         value.useMyMemory = value.useMyMemory !== false;
         value.animations = value.animations !== false;
+        value.headerProvider = String(value.headerProvider ?? '');
         value.uiFontFamily = typeof value.uiFontFamily === 'string' ? value.uiFontFamily : '';
         value.uiFontSize = Math.max(9, Math.min(18, parseInt(value.uiFontSize, 10) || 13));
         value.disabledPlugins = Array.isArray(value.disabledPlugins) ? value.disabledPlugins.slice() : [];
@@ -331,7 +333,7 @@
         const token = custom || trimPrefix(plugin.defaultPrefix);
         if (!token) return '';
         const lower = token.toLowerCase();
-        const conflict = plugins.find(other => other.id !== pluginId &&
+        const conflict = plugins.find(other => other.hasSearch && other.id !== pluginId &&
             effectiveKeyword(other).toLowerCase() === lower && effectiveKeyword(other) !== '');
         if (!conflict) return '';
         return t('keywordInUse') + ' · ' + token + ' (' + pluginName(conflict) + ' / ' + pluginName(plugin) + ')';
@@ -345,6 +347,7 @@
             web: 'pluginWebDescription',
             translation: 'pluginTranslationDescription',
             calculator: 'pluginCalculatorDescription',
+            'header-status': 'headerStatusDescription',
             steam: 'pluginSteamDescription',
             wegame: 'pluginWeGameDescription'
         };
@@ -502,6 +505,14 @@
     }
 
     function selectOptions(setting, current) {
+        if (setting.options === 'headerProviders') {
+            const available = plugins.filter(plugin => plugin.hasHeader);
+            const active = available.some(plugin => plugin.id === current) ? current : '';
+            return '<option value=""' + (!active ? ' selected' : '') + '>' + escapeHtml(t('statusButtons')) + '</option>' +
+                available.map(plugin => '<option value="' + escapeHtml(plugin.id) + '"' +
+                    (plugin.id === active ? ' selected' : '') + (state.disabledPlugins.includes(plugin.id) ? ' disabled' : '') +
+                    '>' + escapeHtml(pluginName(plugin)) + '</option>').join('');
+        }
         if (setting.options === 'themes') {
             return themes.map(name => {
                 const label = name === 'Light' ? t('light') : name === 'Dark' ? t('dark') : name;
@@ -523,14 +534,15 @@
 
     function settingRowHtml(setting, highlight) {
         const title = highlight ? highlightText(t(setting.title), query) : escapeHtml(t(setting.title));
-        const description = highlight ? highlightText(t(setting.description), query) : escapeHtml(t(setting.description));
+        const description = setting.description ?
+            (highlight ? highlightText(t(setting.description), query) : escapeHtml(t(setting.description))) : '';
         const control = controlHtml(setting);
         const controlClass = setting.control === 'checkbox' ? ' checkbox-control' :
             setting.control === 'hotkey' ? ' hotkey-control' : '';
         const error = setting.control === 'hotkey' ? '' : '';
         return '<div class="setting" data-setting-row="' + setting.id + '">' +
             '<div class="setting-copy"><div class="setting-title">' + title + '</div>' +
-            '<div class="setting-description">' + description + '</div>' + error + '</div>' +
+            (description ? '<div class="setting-description">' + description + '</div>' : '') + error + '</div>' +
             '<div class="setting-control' + controlClass + '">' + control + '</div></div>';
     }
 
@@ -565,7 +577,7 @@
     }
 
     function matchesSetting(setting, needle) {
-        const haystack = [t(setting.title), t(setting.description), setting.keywords].join(' ').toLowerCase();
+        const haystack = [t(setting.title), setting.description ? t(setting.description) : '', setting.keywords].join(' ').toLowerCase();
         return haystack.includes(needle);
     }
 
@@ -688,7 +700,8 @@
         if (!plugin) return '';
         let settings = pluginEnabledRow(plugin);
         if (pluginSupportsLaunchFeedback(plugin)) settings += pluginLaunchFeedbackRow(plugin);
-        settings += pluginKeywordRow(plugin);
+        if (plugin.hasSearch) settings += pluginKeywordRow(plugin);
+        if (plugin.id === 'header-status' && plugin.hasHeader) settings += headerStatusSettings(plugin);
         if (plugin.id === 'translation') settings += pluginProviderRow(plugin) + pluginCredentialRow(plugin);
         return '<div class="plugin-hero">' + pluginIconHtml(plugin.id, true) +
             '<div class="plugin-hero-copy"><h2>' + escapeHtml(pluginName(plugin)) + '</h2>' +
@@ -699,6 +712,46 @@
             '<div class="plugin-section">' + settings + '</div>';
     }
 
+    const headerMetrics = [
+        ['cpu', 'metricCpu'], ['cpu-clock', 'metricCpuClock'], ['memory', 'metricMemory'],
+        ['gpu', 'metricGpu'], ['gpu-temp', 'metricGpuTemp'], ['gpu-clock', 'metricGpuClock'],
+        ['vram', 'metricVram'], ['vram-clock', 'metricVramClock'], ['gpu-fan', 'metricGpuFan'],
+        ['disk', 'metricDisk'], ['network', 'metricNetwork'], ['battery', 'metricBattery']
+    ];
+
+    function headerMetric(options, slot) {
+        if (slot === 'row2' && options['row2-none']) return 'none';
+        const chosen = headerMetrics.find(([id]) => options[slot + '-' + id]);
+        if (chosen) return chosen[0];
+        return slot === 'row1' ? 'cpu' : 'gpu';
+    }
+
+    function headerStatusSettings(plugin) {
+        const options = state.pluginOptions[plugin.id] || {};
+        const performance = options.performance === true;
+        const select = (key, label, values, selected) => '<div class="select-wrap"><select class="select" data-header-option="' +
+            key + '" aria-label="' + escapeHtml(t(label)) + '">' + values.map(([value, title]) =>
+                '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' +
+                escapeHtml(t(title)) + '</option>').join('') + '</select>' + svg('chevron', 'select-arrow') + '</div>';
+        const row = (key, control, description) => '<div class="setting"><div class="setting-copy"><div class="setting-title">' +
+            escapeHtml(t(key)) + '</div>' + (description ? '<div class="setting-description">' + escapeHtml(t(description)) +
+            '</div>' : '') + '</div><div class="setting-control">' + control + '</div></div>';
+        const mode = row('headerStatusMode', select('performance', 'headerStatusMode',
+            [['0', 'statusClock'], ['1', 'statusPerformance']], performance ? '1' : '0'));
+        const clockOptions = [['clock24Hour', true], ['clockSeconds', false], ['clockYear', false],
+            ['clockMonth', true], ['clockDay', true], ['clockWeekday', true]];
+        const primary = headerMetric(options, 'row1');
+        const secondary = headerMetric(options, 'row2');
+        const metricRows = performance ? row('primaryMetric', select('row1', 'primaryMetric', headerMetrics, primary)) +
+            row('secondaryMetric', select('row2', 'secondaryMetric', [...headerMetrics, ['none', 'metricNone']], secondary)) : '';
+        const fields = performance ? [['meters', true], ['background', true, 'backgroundDetail']] : clockOptions;
+        if (performance && [primary, secondary].includes('gpu')) fields.unshift(['gpuTemperature', false]);
+        return mode + metricRows + fields.map(([key, fallback, description]) => row(key,
+            '<label class="checkbox"><input type="checkbox" data-header-option="' + key + '" aria-label="' +
+            escapeHtml(t(key)) + '"' + ((options[key] ?? fallback) ? ' checked' : '') +
+            '><span class="box">' + svg('check') + '</span></label>', description)).join('');
+    }
+
     function renderPluginsPage(animate) {
         if (!plugins.length) {
             main.innerHTML = '<div class="plugins-page' + (animate ? ' page-enter' : '') + '">' +
@@ -707,7 +760,7 @@
         }
         if (!selectedPlugin || !pluginById(selectedPlugin)) selectedPlugin = plugins[0].id;
         const selected = pluginById(selectedPlugin);
-        const items = plugins.map(plugin => {
+        const item = plugin => {
             const enabled = pluginEnabled(plugin);
             return '<button type="button" class="plugin-item' + (plugin.id === selectedPlugin ? ' selected' : '') +
                 '" data-plugin-select="' + escapeHtml(plugin.id) + '" role="option" aria-selected="' +
@@ -716,6 +769,17 @@
                 '<span class="plugin-description">' + escapeHtml(pluginDescription(plugin)) + '</span>' +
                 '<span class="plugin-meta">v' + escapeHtml(plugin.version || '') + ' · ' + escapeHtml(plugin.author || '') + '</span></span>' +
                 (enabled ? '' : '<span class="plugin-badge">' + escapeHtml(t('pluginOff')) + '</span>') + '</button>';
+        };
+        const groups = [
+            ['launch', 'pluginCategoryLaunch'], ['tools', 'pluginCategoryTools'],
+            ['web', 'pluginCategoryWeb'], ['interface', 'pluginCategoryInterface'], ['other', 'pluginCategoryOther']
+        ];
+        const items = groups.map(([category, key]) => {
+            const entries = plugins.filter(plugin => (plugin.category || 'other') === category);
+            if (!entries.length) return '';
+            return '<div role="group" aria-labelledby="plugin-category-' + category + '">' +
+                '<div class="plugin-category" id="plugin-category-' + category + '">' + escapeHtml(t(key)) +
+                '</div>' + entries.map(item).join('') + '</div>';
         }).join('');
         main.innerHTML = '<div class="plugins-page' + (animate ? ' page-enter' : '') + '">' +
             '<div class="plugins-header"><h1 class="page-title">' + escapeHtml(t('plugins')) + '</h1>' +
@@ -800,6 +864,7 @@
             pluginCredentials: credentials,
             pluginOptions: options,
             animations: !!state.animations,
+            headerProvider: state.headerProvider,
             uiFontFamily: String(state.uiFontFamily || ''),
             uiFontSize: Math.max(9, Math.min(18, Number(state.uiFontSize) || 13))
         };
@@ -994,6 +1059,11 @@
             return;
         }
         if (target.tagName === 'SELECT') {
+            if (key === 'headerProvider') {
+                state.headerProvider = target.value;
+                requestApply();
+                return;
+            }
             if (key === 'language') {
                 const index = parseInt(target.value, 10);
                 if (Number.isFinite(index) && index >= 0 && index < LANGUAGES.length) {
@@ -1032,6 +1102,21 @@
     }
 
     function handlePluginChange(target) {
+        if (target.dataset.headerOption !== undefined) {
+            const key = target.dataset.headerOption;
+            const options = state.pluginOptions['header-status'] ||= {};
+            const metric = key === 'row1' || key === 'row2';
+            if (metric) {
+                for (const old of Object.keys(options)) if (old.startsWith(key + '-')) delete options[old];
+                options[key + '-' + target.value] = true;
+            } else options[key] = key === 'performance' ? target.value === '1' : target.checked;
+            requestApply();
+            if (key === 'performance' || metric) {
+                render(false);
+                main.querySelector('[data-header-option="' + key + '"]')?.focus({ preventScroll: true });
+            }
+            return;
+        }
         if (target.dataset.pluginToggle !== undefined) {
             const id = target.dataset.pluginToggle;
             if (target.checked) state.disabledPlugins = state.disabledPlugins.filter(value => value !== id);
@@ -1149,7 +1234,7 @@
         }
         if (target.dataset.pluginToggle !== undefined || target.dataset.pluginLaunchFeedback !== undefined ||
             target.dataset.pluginProvider !== undefined || target.dataset.pluginKeyword !== undefined ||
-            target.dataset.pluginKey !== undefined) {
+            target.dataset.pluginKey !== undefined || target.dataset.headerOption !== undefined) {
             handlePluginChange(target);
         }
     });

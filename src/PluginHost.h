@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginApi.h"
+#include "HeaderProviderApi.h"
 #include "Settings.h"
 
 #include <memory>
@@ -34,7 +35,12 @@ class PluginHost
 {
 public:
     PluginHost();
+    ~PluginHost();
     std::vector<PluginInfo> List() const;
+    bool HasHeaderProvider(const Settings& settings) const;
+    void ConfigureHeader(const Settings& settings, bool visible);
+    void SuspendHeader();
+    UINT ReadHeader(HeaderFrame& frame) const;
     const PluginDescriptor* Match(std::wstring_view& text, const Settings& settings, bool& ambiguous) const;
     PluginResults Query(const PluginDescriptor* selected, bool explicitQuery, const std::wstring& text,
         const Settings& settings, std::stop_token stop) const;
@@ -46,8 +52,13 @@ private:
     {
         std::unique_ptr<std::remove_pointer_t<HMODULE>, ReleaseModule> library;
         const PluginDescriptor* descriptor;
+        const HeaderProvider* header;
+        ConfigureHeaderBackground background;
     };
     std::vector<Module> modules_;
+    const Module* configuredHeader_{};
+    const HeaderProvider* visibleHeader_{};
+    const Module* HeaderModule(const Settings& settings) const;
 };
 
 inline constexpr std::wstring_view pluginWindowArgument = L"--plugin-window=";

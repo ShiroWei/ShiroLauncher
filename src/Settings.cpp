@@ -3,6 +3,7 @@
 #include "ThemedScrollbar.h"
 #include "SettingsMotion.h"
 #include "PluginIdentifier.h"
+#include "PluginCatalog.h"
 #include <windowsx.h>
 #include "Drawing.h"
 #include "resource.h"
@@ -369,8 +370,20 @@ Settings LoadSettings()
     if (folder.empty())
         return settings;
     const auto file = folder / L"Settings.ini";
-    settings.useMyMemory = GetPrivateProfileIntW(L"Launcher", L"UseMyMemory", 0, file.c_str()) != 0;
+    // An existing profile keeps its previous behavior, including an empty DisabledPlugins list.
+    std::error_code profileError;
+    const bool freshProfile = !std::filesystem::exists(file, profileError) && !profileError;
+    if (freshProfile)
+    {
+        for (const auto& plugin : bundledPlugins)
+            if (!plugin.enabledByDefault)
+                settings.disabledPlugins.emplace_back(plugin.id);
+    }
+    settings.useMyMemory = GetPrivateProfileIntW(L"Launcher", L"UseMyMemory", freshProfile ? 1 : 0, file.c_str()) != 0;
     settings.animations = GetPrivateProfileIntW(L"Launcher", L"Animations", 1, file.c_str()) != 0;
+    const auto provider = ReadValue(file, L"Launcher", L"HeaderProvider", L"!");
+    if (provider != L"!")
+        settings.headerProvider = IsPluginIdentifier(provider) ? provider : L"";
     settings.uiFontFamily = SanitizeFontFamily(ReadValue(file, L"Launcher", L"UiFontFamily"));
     settings.uiFontSize = std::clamp<int>(GetPrivateProfileIntW(L"Launcher", L"UiFontSize", 13, file.c_str()), 9, 18);
     std::vector<wchar_t> prefixKeys(32768);
@@ -409,10 +422,34 @@ Settings LoadSettings()
             continue;
         const auto id = entry.substr(0, dot);
         const auto option = entry.substr(dot + 1);
-        if (!IsPluginIdentifier(id) || option != L"launchFeedback")
+        if (!IsPluginIdentifier(id) || !IsPluginOption(option))
             continue;
         settings.pluginOptions[std::wstring(id)][std::wstring(option)] =
             GetPrivateProfileIntW(optionsSection, key, 1, file.c_str()) != 0;
+    }
+    if (provider == L"!")
+    {
+        // Preserve the previous built-in panel's preferences on the first save.
+        const auto display = GetPrivateProfileIntW(L"Status", L"Display", 3, file.c_str());
+        if (display <= 2)
+        {
+            if (display == 0)
+                settings.headerProvider.clear();
+            auto& legacy = settings.pluginOptions[L"header-status"];
+            legacy.try_emplace(L"performance", display == 2);
+            const std::pair<const wchar_t*, const wchar_t*> keysToMigrate[]{
+                { L"Clock24Hour", L"clock24Hour" }, { L"ClockSeconds", L"clockSeconds" },
+                { L"ClockYear", L"clockYear" }, { L"ClockMonth", L"clockMonth" },
+                { L"ClockDay", L"clockDay" }, { L"ClockWeekday", L"clockWeekday" },
+                { L"GpuTemperature", L"gpuTemperature" }
+            };
+            for (const auto& [oldKey, key] : keysToMigrate)
+            {
+                const auto value = GetPrivateProfileIntW(L"Status", oldKey, 2, file.c_str());
+                if (value <= 1)
+                    legacy.try_emplace(key, value == 1);
+            }
+        }
     }
     std::vector<wchar_t> disabled(32768);
     GetPrivateProfileStringW(L"Launcher", L"DisabledPlugins", L"", disabled.data(),
@@ -490,6 +527,7 @@ bool SaveSettings(const Settings& settings)
         L"\r\nUiFontFamily=" + SanitizeFontFamily(settings.uiFontFamily) +
         L"\r\nUiFontSize=" + std::to_wstring(std::clamp(settings.uiFontSize, 9, 18)) + L"\r\n";
     content += settings.useMyMemory ? L"UseMyMemory=1\r\n" : L"UseMyMemory=0\r\n";
+    content += L"HeaderProvider=" + settings.headerProvider + L"\r\n";
     content += L"\r\n[PluginKeywords]\r\n";
     for (const auto& [id, prefix] : settings.pluginPrefixes)
         content += id + L"=" + (prefix.ends_with(L' ') ? prefix.substr(0, prefix.size() - 1) : prefix) + L"\r\n";
@@ -741,8 +779,9 @@ void ShowPluginCredential(HWND dialog, DialogState& state)
     if (selected >= 0 && static_cast<std::size_t>(selected) < state.plugins.size() &&
         !state.plugins[selected].credentialLabel.empty())
         row = static_cast<int>(selected);
-    const int keywordRow = selected >= 0 &&
-        static_cast<std::size_t>(selected) < state.plugins.size() ? static_cast<int>(selected) : -1;
+    const int pluginRow = selected >= 0 && static_cast<std::size_t>(selected) < state.plugins.size() ?
+        static_cast<int>(selected) : -1;
+    const int keywordRow = pluginRow >= 0 && state.plugins[pluginRow].hasSearch ? pluginRow : -1;
     if (row != state.credentialRow || keywordRow != state.keywordRow)
     {
         SavePluginCredential(dialog, state);
@@ -772,10 +811,10 @@ void ShowPluginCredential(HWND dialog, DialogState& state)
     for (const int id : { IDC_PLUGIN_KEYWORD_LABEL, IDC_PLUGIN_KEYWORD })
         ShowWindow(SettingControl(dialog, id), state.keywordRow >= 0 ? SW_SHOWNA : SW_HIDE);
     const auto heading = SettingControl(dialog, IDC_PLUGIN_DETAIL);
-    if (keywordRow >= 0)
-        SetWindowTextW(heading, state.plugins[keywordRow].names[static_cast<std::size_t>(state.language)].c_str());
-    ShowWindow(heading, keywordRow >= 0 ? SW_SHOWNA : SW_HIDE);
-    state.translationSelected = state.keywordRow >= 0 && state.plugins[state.keywordRow].id == L"translation";
+    if (pluginRow >= 0)
+        SetWindowTextW(heading, state.plugins[pluginRow].names[static_cast<std::size_t>(state.language)].c_str());
+    ShowWindow(heading, pluginRow >= 0 ? SW_SHOWNA : SW_HIDE);
+    state.translationSelected = pluginRow >= 0 && state.plugins[pluginRow].id == L"translation";
     if (state.translationSelected)
         ShowWindow(SettingControl(dialog, IDC_PLUGIN_CREDENTIAL_LABEL), SW_HIDE);
     for (const int id : { IDC_TRANSLATION_PROVIDER_LABEL, IDC_TRANSLATION_PROVIDER })
@@ -1826,14 +1865,15 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             modifiers, key, SelectedBackdrop(dialog), state.language, state.credentials, state.disabled, state.keywords,
             state.settings.pluginOptions,
             SendSetting(dialog, IDC_TRANSLATION_PROVIDER, CB_GETCURSEL, 0, 0) == 0,
-            state.settings.animations, state.settings.uiFontFamily, state.settings.uiFontSize
+            state.settings.animations, state.settings.uiFontFamily, state.settings.uiFontSize,
+            state.settings.headerProvider
         };
-        if (!updated.useMyMemory && updated.PluginCredential(L"translation").empty())
+        const auto translation = std::ranges::find(state.plugins, std::wstring(L"translation"), &PluginInfo::id);
+        if (translation != state.plugins.end() && updated.PluginEnabled(L"translation") &&
+            !updated.useMyMemory && updated.PluginCredential(L"translation").empty())
         {
             SendSetting(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 2, 0);
-            const auto translation = std::ranges::find(state.plugins, std::wstring(L"translation"), &PluginInfo::id);
-            if (translation != state.plugins.end())
-                SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, translation - state.plugins.begin(), 0);
+            SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, translation - state.plugins.begin(), 0);
             ShowSettingsPage(dialog, state);
             SetSettingText(dialog, IDC_SETTINGS_ERROR, I18n::enterTranslationKey[state.language]);
             return TRUE;
@@ -1841,6 +1881,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
         for (std::size_t index = 0; index < state.plugins.size(); ++index)
         {
             const auto& plugin = state.plugins[index];
+            if (!plugin.hasSearch)
+                continue;
             const auto prefix = updated.PluginPrefix(plugin.id, plugin.defaultPrefix);
             auto token = prefix;
             if (token.ends_with(L' '))
@@ -1853,6 +1895,8 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
                 for (std::size_t peer = 0; peer < index; ++peer)
                 {
                     const auto& other = state.plugins[peer];
+                    if (!other.hasSearch)
+                        continue;
                     const auto otherPrefix = updated.PluginPrefix(other.id, other.defaultPrefix);
                     if (otherPrefix.size() == prefix.size() && CompareStringOrdinal(prefix.data(),
                         static_cast<int>(prefix.size()), otherPrefix.data(), static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL)
