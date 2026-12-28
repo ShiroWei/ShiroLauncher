@@ -21,7 +21,9 @@
 #include "ThemedScrollbar.h"
 #include "LaunchToast.h"
 #include "Drawing.h"
+#include "HeaderStatus.h"
 #include "ResultMenu.h"
+#include "SettingsMotion.h"
 #include "resource.h"
 
 namespace
@@ -33,6 +35,7 @@ constexpr UINT commandReady = WM_APP + 6;
 constexpr UINT trayMessage = WM_APP + 7;
 constexpr UINT trayId = 1;
 constexpr UINT_PTR queryTimer = 1;
+constexpr UINT_PTR statusRefreshTimer = 2;
 constexpr int searchHeight = 64;
 constexpr int resultTop = 76;
 constexpr int resultHeight = 48;
@@ -113,7 +116,7 @@ public:
             return false;
 
         const bool created = CreateWindowExW(WS_EX_TOOLWINDOW, windowClass.lpszClassName,
-            L"ShiroLauncher", WS_POPUP | WS_THICKFRAME | WS_SYSMENU,
+            L"ShiroLauncher", WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_CLIPCHILDREN,
             0, 0, 640, searchHeight, nullptr, nullptr, instance, this) != nullptr;
         if (created)
             toast_.Create(instance);
@@ -135,6 +138,7 @@ public:
 
     void WarmPlugins()
     {
+        SyncHeaderRefresh();
         if (!plugins_.List().empty())
             StartQuery(true);
     }
@@ -165,6 +169,8 @@ private:
         UINT_PTR subclass, DWORD_PTR reference)
     {
         auto& self = *reinterpret_cast<LauncherWindow*>(reference);
+        if (message == WM_MOUSEMOVE && self.headerButtons_)
+            self.TrackHeaderPointer(window, message);
         if (message == WM_IME_STARTCOMPOSITION)
             self.composing_ = true;
         if (message == WM_IME_ENDCOMPOSITION)
@@ -183,6 +189,9 @@ private:
             }
             switch (wparam)
             {
+            case VK_TAB:
+                self.FocusHeaderButton((GetKeyState(VK_SHIFT) & 0x8000) ? self.close_ : self.settingsButton_);
+                return 0;
             case VK_APPS:
             case VK_F10:
                 if (self.ResultCount() &&
@@ -208,11 +217,73 @@ private:
                 break;
             }
         }
-        if (message == WM_CHAR && (wparam == VK_ESCAPE || wparam == VK_RETURN) && !self.composing_)
+        if (message == WM_CHAR && (wparam == VK_ESCAPE || wparam == VK_RETURN || wparam == VK_TAB) && !self.composing_)
             return 0;
         if (message == WM_NCDESTROY)
             RemoveWindowSubclass(window, ControlProc, subclass);
         return DefSubclassProc(window, message, wparam, lparam);
+    }
+
+    static LRESULT CALLBACK HeaderButtonProc(HWND button, UINT message, WPARAM wparam, LPARAM lparam,
+        UINT_PTR subclass, DWORD_PTR reference)
+    {
+        auto& self = *reinterpret_cast<LauncherWindow*>(reference);
+        switch (message)
+        {
+        case WM_MOUSEMOVE:
+        case WM_MOUSELEAVE:
+            self.TrackHeaderPointer(button, message);
+            break;
+        case WM_LBUTTONDOWN:
+            self.headerKeyboardFocus_ = false;
+            InvalidateRect(button, nullptr, FALSE);
+            break;
+        case WM_KILLFOCUS:
+        {
+            const auto next = reinterpret_cast<HWND>(wparam);
+            if (next != self.settingsButton_ && next != self.close_)
+                self.headerKeyboardFocus_ = false;
+            self.RefreshHeaderTarget(next);
+            break;
+        }
+        case WM_KEYDOWN:
+            switch (wparam)
+            {
+            case VK_TAB:
+            {
+                const bool reverse = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                if (button == self.settingsButton_ && !reverse)
+                    SetFocus(self.close_);
+                else if (button == self.close_ && reverse)
+                    SetFocus(self.settingsButton_);
+                else
+                    SetFocus(self.edit_);
+                return 0;
+            }
+            case VK_ESCAPE:
+                self.Hide();
+                return 0;
+            case VK_RETURN:
+                SendMessageW(button, BM_CLICK, 0, 0);
+                return 0;
+            case VK_OEM_COMMA:
+                if (GetKeyState(VK_CONTROL) & 0x8000)
+                {
+                    self.OpenSettings();
+                    return 0;
+                }
+                break;
+            }
+            break;
+        case WM_CHAR:
+            if (wparam == VK_TAB || wparam == VK_ESCAPE || wparam == VK_RETURN)
+                return 0;
+            break;
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(button, HeaderButtonProc, subclass);
+            break;
+        }
+        return DefSubclassProc(button, message, wparam, lparam);
     }
 
     void CancelQuery()
@@ -675,6 +746,8 @@ private:
             updated.hotkeyKey != settings_.hotkeyKey;
         const bool fontChanged = updated.uiFontFamily != settings_.uiFontFamily ||
             updated.uiFontSize != settings_.uiFontSize;
+        const bool displayChanged = updated.headerProvider != settings_.headerProvider ||
+            plugins_.HasHeaderProvider(updated) != plugins_.HasHeaderProvider(settings_);
         const int newId = hotkeyId_ == 1 ? 2 : 1;
         if (changed && !RegisterHotKey(window_, newId, updated.hotkeyModifiers | MOD_NOREPEAT, updated.hotkeyKey))
             return I18n::hotkeyUnavailable[updated.language];
@@ -693,10 +766,11 @@ private:
         }
         settings_ = updated;
         if (fontChanged)
-        {
             fontDpi_ = 0;
+        if (fontChanged || displayChanged)
             Layout();
-        }
+        RefreshHeaderTarget(GetFocus(), displayChanged || !settings_.animations);
+        SyncHeaderRefresh();
         return nullptr;
     }
 
@@ -737,7 +811,9 @@ private:
         if (ListView_InsertColumn(results_, 0, &column) == -1)
             return false;
         return SetWindowSubclass(edit_, ControlProc, 1, reinterpret_cast<DWORD_PTR>(this)) &&
-               SetWindowSubclass(results_, ControlProc, 1, reinterpret_cast<DWORD_PTR>(this));
+               SetWindowSubclass(results_, ControlProc, 1, reinterpret_cast<DWORD_PTR>(this)) &&
+               SetWindowSubclass(close_, HeaderButtonProc, 1, reinterpret_cast<DWORD_PTR>(this)) &&
+               SetWindowSubclass(settingsButton_, HeaderButtonProc, 1, reinterpret_cast<DWORD_PTR>(this));
     }
 
     void ApplyLanguage() const
@@ -835,14 +911,130 @@ private:
         const int margin = Dip(12);
         const int listTop = Dip(resultTop);
         const int listHeight = std::max(0L, client.bottom - listTop - Dip(resultBottom));
-        MoveWindow(edit_, Dip(58), Dip(22), std::max(0L, client.right - Dip(142)), Dip(26), TRUE);
-        MoveWindow(settingsButton_, client.right - Dip(73), Dip(17), Dip(30), Dip(30), TRUE);
-        MoveWindow(close_, client.right - Dip(41), Dip(17), Dip(30), Dip(30), TRUE);
+        const int reserve = !plugins_.HasHeaderProvider(settings_) ? 84 :
+            client.right < Dip(450) ? 145 : 188;
+        headerBounds_ = { client.right - Dip(reserve), Dip(9), client.right - Dip(7), Dip(55) };
+        MoveWindow(edit_, Dip(58), Dip(22), std::max(0L, headerBounds_.left - Dip(58)), Dip(26), TRUE);
+        const auto settingsButton = HeaderButtonBounds(client.right, true);
+        const auto closeButton = HeaderButtonBounds(client.right, false);
+        MoveWindow(settingsButton_, settingsButton.left, settingsButton.top, Dip(30), Dip(30), TRUE);
+        MoveWindow(close_, closeButton.left, closeButton.top, Dip(30), Dip(30), TRUE);
         MoveWindow(results_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
         MoveWindow(empty_, margin, listTop, std::max(0L, client.right - 2 * margin), listHeight, TRUE);
         FitResultColumn();
         resultScrollbar_.Refresh();
         InvalidateRect(window_, nullptr, FALSE);
+    }
+
+    void FocusHeaderButton(HWND button)
+    {
+        headerKeyboardFocus_ = true;
+        SetHeaderTarget(true, true);
+        SetFocus(button);
+    }
+
+    void TrackHeaderPointer(HWND source, UINT message)
+    {
+        if (message == WM_MOUSELEAVE && headerPointerTracked_ == source)
+            headerPointerTracked_ = nullptr;
+        const HWND hit = HeaderHit();
+        if (message == WM_MOUSEMOVE && hit && source != headerPointerTracked_)
+        {
+            TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, source, 0 };
+            if (TrackMouseEvent(&track))
+                headerPointerTracked_ = source;
+        }
+        const HWND hovered = hit == close_ || hit == settingsButton_ ? hit : nullptr;
+        if (headerHoveredButton_ != hovered)
+        {
+            if (headerHoveredButton_)
+                InvalidateRect(headerHoveredButton_, nullptr, FALSE);
+            headerHoveredButton_ = hovered;
+            if (hovered)
+                InvalidateRect(hovered, nullptr, FALSE);
+        }
+        RefreshHeaderTarget(GetFocus(), false, hit != nullptr);
+    }
+
+    HWND HeaderHit() const
+    {
+        POINT point{};
+        if (!GetCursorPos(&point))
+            return nullptr;
+        const HWND hit = WindowFromPoint(point);
+        if (hit && GetAncestor(hit, GA_ROOT) == window_ &&
+            ScreenToClient(window_, &point) && PtInRect(&headerBounds_, point))
+            return hit;
+        return nullptr;
+    }
+
+    void RefreshHeaderTarget(HWND focus, bool immediate = false, std::optional<bool> pointer = {})
+    {
+        SetHeaderTarget(!plugins_.HasHeaderProvider(settings_) ||
+            (IsWindowVisible(window_) && (focus == close_ || focus == settingsButton_ ||
+                (pointer ? *pointer : HeaderHit() != nullptr))), immediate);
+    }
+
+    void SetHeaderTarget(bool buttons, bool immediate)
+    {
+        if (!immediate && buttons == headerButtons_)
+            return;
+        const double current = headerMotion_.Active() ? headerMotion_.Position() : headerOpacity_;
+        headerMotion_.Stop();
+        headerButtons_ = buttons;
+        if (!immediate && IsWindowVisible(window_) && settings_.animations)
+            headerMotion_.Start(window_, static_cast<int>(current), buttons ? 255 : 0);
+        UpdateHeaderFrame();
+        SyncHeaderRefresh();
+    }
+
+    void UpdateHeaderFrame()
+    {
+        headerOpacity_ = headerMotion_.Active() ? static_cast<BYTE>(headerMotion_.Position()) :
+            static_cast<BYTE>(headerButtons_ ? 255 : 0);
+        const bool native = headerButtons_ && !headerMotion_.Active();
+        if (headerNativeButtons_ != native)
+        {
+            headerNativeButtons_ = native;
+            const auto flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                (native ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
+            auto batch = BeginDeferWindowPos(2);
+            if (batch)
+                batch = DeferWindowPos(batch, settingsButton_, nullptr, 0, 0, 0, 0, flags);
+            if (batch)
+                batch = DeferWindowPos(batch, close_, nullptr, 0, 0, 0, 0, flags);
+            if (!batch || !EndDeferWindowPos(batch))
+            {
+                ShowWindow(settingsButton_, native ? SW_SHOWNA : SW_HIDE);
+                ShowWindow(close_, native ? SW_SHOWNA : SW_HIDE);
+            }
+            const auto hit = native ? HeaderHit() : nullptr;
+            headerHoveredButton_ = hit == settingsButton_ || hit == close_ ? hit : nullptr;
+            // Finish the parent/child handoff in the same update as the final animation frame.
+            RedrawWindow(window_, &headerBounds_, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            return;
+        }
+        InvalidateRect(window_, &headerBounds_, FALSE);
+    }
+
+    void SyncHeaderRefresh()
+    {
+        plugins_.ConfigureHeader(settings_, IsWindowVisible(window_) && !headerNativeButtons_);
+        RefreshHeaderContent();
+    }
+
+    void RefreshHeaderContent()
+    {
+        KillTimer(window_, statusRefreshTimer);
+        HeaderFrame next{};
+        if (const auto delay = plugins_.ReadHeader(next))
+            SetTimer(window_, statusRefreshTimer, delay, nullptr);
+        if (std::ranges::equal(headerFrame_.rows, next.rows, [](const HeaderRow& a, const HeaderRow& b) {
+                return a.progress == b.progress && wcscmp(a.label, b.label) == 0 && wcscmp(a.value, b.value) == 0;
+            }))
+            return;
+        headerFrame_ = next;
+        InvalidateRect(window_, &headerBounds_, FALSE);
     }
 
     void FitResultColumn() const
@@ -861,11 +1053,18 @@ private:
         RECT client{};
         GetClientRect(window_, &client);
         const RECT search{ 0, 0, client.right, std::min<LONG>(client.bottom, Dip(searchHeight + 4)) };
-        FillRect(dc, &client, BackgroundBrush());
-        FillRect(dc, &search, inputBrush_.get());
         const int saved = SaveDC(dc);
         SelectObject(dc, GetStockObject(DC_PEN));
         SelectObject(dc, GetStockObject(DC_BRUSH));
+        RECT statusDamage{};
+        const bool paintStatus = !headerNativeButtons_ && IntersectRect(&statusDamage, &paint.rcPaint, &headerBounds_);
+        const bool bufferedStatus = paintStatus && PaintBufferedHeader(dc, client.right);
+        if (bufferedStatus)
+            ExcludeClipRect(dc, headerBounds_.left, headerBounds_.top, headerBounds_.right, headerBounds_.bottom);
+        FillRect(dc, &client, BackgroundBrush());
+        FillRect(dc, &search, inputBrush_.get());
+        if (paintStatus && !bufferedStatus)
+            PaintHeaderContent(dc, headerBounds_, client.right);
         {
             Gdiplus::Graphics graphics(dc);
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -885,6 +1084,57 @@ private:
         }
         RestoreDC(dc, saved);
         EndPaint(window_, &paint);
+    }
+
+    RECT HeaderButtonBounds(LONG right, bool settings) const
+    {
+        const LONG x = right - Dip(settings ? 73 : 41);
+        return { x, Dip(17), x + Dip(30), Dip(17) + Dip(30) };
+    }
+
+    void PaintHeaderContent(HDC dc, const RECT& bounds, LONG right) const
+    {
+        FillRect(dc, &bounds, inputBrush_.get());
+        const auto background = backdrop_ ? RGB(0, 0, 0) : palette_.input;
+        DrawHeaderStatus(dc, bounds.left + Dip(8), right - Dip(17), static_cast<int>(GetDpiForWindow(window_)),
+            static_cast<BYTE>(255 - headerOpacity_), background, palette_, headerFrame_);
+        if (headerOpacity_)
+        {
+            POINT pointer{};
+            const bool pointing = GetCursorPos(&pointer) && ScreenToClient(window_, &pointer);
+            pointer.x += bounds.left - headerBounds_.left;
+            for (const bool settings : { true, false })
+            {
+                const auto button = HeaderButtonBounds(right, settings);
+                DrawHeaderControl(dc, button, settings, headerOpacity_, pointing && PtInRect(&button, pointer));
+            }
+        }
+    }
+
+    bool PaintBufferedHeader(HDC destination, LONG right) const
+    {
+        const auto& bounds = headerBounds_;
+        const int width = bounds.right - bounds.left;
+        if (width <= 0 || bounds.bottom <= bounds.top)
+            return false;
+        const auto memory = CreateCompatibleDC(destination);
+        if (!memory)
+            return false;
+        const auto bitmap = CreateCompatibleBitmap(destination, width, bounds.bottom);
+        const auto previous = bitmap ? SelectObject(memory, bitmap) : nullptr;
+        bool success = false;
+        if (previous)
+        {
+            const RECT local{ 0, bounds.top, width, bounds.bottom };
+            PaintHeaderContent(memory, local, right - bounds.left);
+            success = BitBlt(destination, bounds.left, bounds.top, width, bounds.bottom - bounds.top,
+                memory, 0, bounds.top, SRCCOPY) != FALSE;
+            SelectObject(memory, previous);
+        }
+        if (bitmap)
+            DeleteObject(bitmap);
+        DeleteDC(memory);
+        return success;
     }
 
     HBRUSH BackgroundBrush() const
@@ -1001,27 +1251,41 @@ private:
     void DrawButton(const DRAWITEMSTRUCT& button) const
     {
         const HDC dc = button.hDC;
-        const int saved = SaveDC(dc);
         const bool pressed = (button.itemState & ODS_SELECTED) != 0;
-        const auto& rect = button.rcItem;
+        const bool keyboardFocus = headerKeyboardFocus_ && (button.itemState & ODS_FOCUS);
+        FillRect(dc, &button.rcItem, inputBrush_.get());
+        DrawHeaderControl(dc, button.rcItem, button.CtlID == settingsButtonId, 255,
+            headerHoveredButton_ == button.hwndItem, pressed, keyboardFocus);
+    }
+
+    void DrawHeaderControl(HDC dc, const RECT& rect, bool settings, BYTE opacity, bool hover,
+        bool pressed = false, bool keyboardFocus = false) const
+    {
         RECT face = rect;
         InflateRect(&face, -Dip(1), -Dip(1));
-        const bool hover = button.itemState & ODS_HOTLIGHT;
         const auto background = backdrop_ ? RGB(0, 0, 0) : palette_.input;
         const auto fill = pressed ? palette_.buttonPressed : hover ? palette_.selection : background;
-        FillRect(dc, &rect, inputBrush_.get());
-        if (pressed || hover || (button.itemState & ODS_FOCUS))
-            Drawing::RoundedRect(dc, face, fill, palette_.divider, Dip(9));
+        if (pressed || hover || keyboardFocus)
+            Drawing::RoundedRect(dc, face, Drawing::Mix(background, fill, MulDiv(opacity, 100, 255)),
+                Drawing::Mix(background, keyboardFocus ? palette_.accent : palette_.divider,
+                    MulDiv(opacity, 100, 255)), Dip(9));
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        graphics.TranslateTransform(static_cast<float>(rect.left + rect.right) / 2.f,
-            static_cast<float>(rect.top + rect.bottom) / 2.f);
         const float scale = static_cast<float>(Dip(96)) / 96.f;
         graphics.ScaleTransform(scale, scale);
-        Gdiplus::Pen pen(Drawing::Color(palette_.buttonText), 1.7f);
+        DrawHeaderGlyph(graphics, static_cast<float>(rect.left + rect.right) / (2.f * scale),
+            static_cast<float>(rect.top + rect.bottom) / (2.f * scale), settings, opacity);
+    }
+
+    void DrawHeaderGlyph(Gdiplus::Graphics& graphics, float x, float y, bool settings, BYTE opacity) const
+    {
+        const auto state = graphics.Save();
+        graphics.TranslateTransform(x, y);
+        const auto color = palette_.buttonText;
+        Gdiplus::Pen pen(Gdiplus::Color(opacity, GetRValue(color), GetGValue(color), GetBValue(color)), 1.7f);
         pen.SetStartCap(Gdiplus::LineCapRound);
         pen.SetEndCap(Gdiplus::LineCapRound);
-        if (button.CtlID == settingsButtonId)
+        if (settings)
         {
             graphics.DrawLine(&pen, -7.f, -4.f, -3.f, -4.f);
             graphics.DrawLine(&pen, 2.f, -4.f, 7.f, -4.f);
@@ -1035,9 +1299,7 @@ private:
             graphics.DrawLine(&pen, -4.5f, -4.5f, 4.5f, 4.5f);
             graphics.DrawLine(&pen, -4.5f, 4.5f, 4.5f, -4.5f);
         }
-        if (button.itemState & ODS_FOCUS)
-            DrawFocusRect(dc, &rect);
-        RestoreDC(dc, saved);
+        graphics.Restore(state);
     }
 
     int PanelHeight() const
@@ -1227,6 +1489,8 @@ private:
         SetForegroundWindow(window_);
         if (GetForegroundWindow() == window_)
             SetFocus(edit_);
+        RefreshHeaderTarget(GetFocus(), true);
+        SyncHeaderRefresh();
         if (expanded_ && displayed_.items.empty())
             UpdateResults();
     }
@@ -1239,6 +1503,8 @@ private:
                 ReleaseCapture();
             CancelQuery();
             ShowWindow(window_, SW_HIDE);
+            RefreshHeaderTarget(nullptr, true);
+            SyncHeaderRefresh();
             if (settings_.clearOnHide)
                 SetWindowTextW(edit_, L"");
         }
@@ -1328,6 +1594,7 @@ private:
             }
             ApplyPalette();
             Layout();
+            RefreshHeaderTarget(nullptr, true);
             taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
             AddTrayIcon();
             return 0;
@@ -1397,6 +1664,11 @@ private:
         case WM_MOUSEMOVE:
             if (moving_ && (wparam & MK_LBUTTON))
                 MoveOrSize();
+            else
+                TrackHeaderPointer(window_, message);
+            break;
+        case WM_MOUSELEAVE:
+            TrackHeaderPointer(window_, message);
             break;
         case WM_LBUTTONUP:
             if (moving_)
@@ -1412,6 +1684,8 @@ private:
         case WM_ERASEBKGND:
             return 1;
         case WM_SETTINGCHANGE:
+            RefreshHeaderTarget(GetFocus(), true);
+            [[fallthrough]];
         case WM_SYSCOLORCHANGE:
         case WM_DWMCOMPOSITIONCHANGED:
             ApplyPalette();
@@ -1508,6 +1782,18 @@ private:
         case WM_TIMER:
             if (wparam == queryTimer)
                 StartQuery();
+            else if (wparam == SettingsMotion::Timer && headerMotion_.Active())
+            {
+                headerMotion_.Tick();
+                UpdateHeaderFrame();
+                if (!headerMotion_.Active())
+                    SyncHeaderRefresh();
+            }
+            else if (wparam == statusRefreshTimer)
+                RefreshHeaderContent();
+            return 0;
+        case WM_TIMECHANGE:
+            SyncHeaderRefresh();
             return 0;
         case commandReady:
         {
@@ -1533,6 +1819,9 @@ private:
             }
             return 0;
         case WM_DESTROY:
+            headerMotion_.Stop();
+            plugins_.SuspendHeader();
+            KillTimer(window_, statusRefreshTimer);
             if (IsWindow(settingsDialog_))
                 DestroyWindow(settingsDialog_);
             {
@@ -1576,6 +1865,15 @@ private:
     int pendingAnchor_ = LauncherPlacement::Free;
     bool moving_{}, dragged_{}, sized_{};
     bool backdrop_{};
+    RECT headerBounds_{};
+    SettingsMotion headerMotion_;
+    HeaderFrame headerFrame_{};
+    HWND headerPointerTracked_{};
+    HWND headerHoveredButton_{};
+    bool headerKeyboardFocus_{};
+    BYTE headerOpacity_ = 255;
+    bool headerButtons_ = true;
+    bool headerNativeButtons_ = true;
     Font font_{ nullptr, DeleteObject };
     Font inputFont_{ nullptr, DeleteObject };
     Font captionFont_{ nullptr, DeleteObject };

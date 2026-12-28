@@ -42,6 +42,8 @@
   <ItemGroup>
     <ClCompile Include="main.cpp" />
     <ClCompile Include="PluginHost.cpp" />
+    <ClCompile Include="HeaderStatus.cpp" />
+    <ClInclude Include="HeaderStatus.h" />
     <ClInclude Include="PluginHost.h" />
     <ClInclude Include="PluginIdentifier.h" />
     <ClInclude Include="WindowPlacement.h" />

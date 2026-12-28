@@ -61,22 +61,125 @@ PluginHost::PluginHost()
     {
         if (!entry->is_regular_file(error) || entry->is_symlink(error) || entry->path().extension() != L".dll")
             continue;
-        Module module{ decltype(Module::library)(LoadPluginLibrary(entry->path())), nullptr };
+        Module module{ decltype(Module::library)(LoadPluginLibrary(entry->path())), nullptr, nullptr, nullptr };
         if (!module.library)
             continue;
         const auto describe = std::bit_cast<GetPluginDescriptor>(GetProcAddress(module.library.get(), "ShiroGetPluginV1"));
         if (!describe)
             continue;
-        try { module.descriptor = describe(); }
+        const auto header = std::bit_cast<GetHeaderProvider>(GetProcAddress(module.library.get(), "ShiroGetHeaderProviderV1"));
+        try
+        {
+            module.descriptor = describe();
+            if (header)
+            {
+                const auto* provider = header();
+                if (provider && provider->configure && provider->read && provider->shutdown)
+                {
+                    module.header = provider;
+                    module.background = std::bit_cast<ConfigureHeaderBackground>(
+                        GetProcAddress(module.library.get(), "ShiroConfigureHeaderBackgroundV1"));
+                }
+            }
+        }
         catch (...) { continue; }
         const auto* info = module.descriptor;
         if (!info || info->apiVersion != pluginApiVersion || !info->id || !IsPluginIdentifier(info->id) ||
-            !info->name[0] || !info->prefix || !info->query || !info->version || !info->author || !info->date ||
+            !info->name[0] || !info->prefix || (!info->query && !module.header) || !info->version || !info->author || !info->date ||
             entry->path().stem().native() != info->id)
             continue;
         modules_.push_back(std::move(module));
     }
     std::ranges::sort(modules_, {}, [](const Module& module) { return std::wstring_view(module.descriptor->id); });
+}
+
+PluginHost::~PluginHost()
+{
+    for (const auto& module : modules_)
+    {
+        if (module.header)
+        {
+            try { module.header->shutdown(); }
+            catch (...) {}
+        }
+    }
+}
+
+const PluginHost::Module* PluginHost::HeaderModule(const Settings& settings) const
+{
+    const auto found = std::ranges::find_if(modules_, [&](const Module& module) {
+        return module.header && settings.headerProvider == module.descriptor->id &&
+            settings.PluginEnabled(module.descriptor->id);
+    });
+    return found == modules_.end() ? nullptr : &*found;
+}
+
+bool PluginHost::HasHeaderProvider(const Settings& settings) const { return HeaderModule(settings) != nullptr; }
+
+void PluginHost::ConfigureHeader(const Settings& settings, bool visible)
+{
+    const auto* module = HeaderModule(settings);
+    if (module && !visible && !module->background)
+        module = nullptr;
+    if (configuredHeader_ != module)
+        SuspendHeader();
+    if (!module)
+        return;
+    configuredHeader_ = module;
+    visibleHeader_ = visible ? module->header : nullptr;
+    struct Options { const Settings& settings; std::wstring_view id; };
+    const Options context{ settings, module->descriptor->id };
+    const HeaderProviderOptions options{ static_cast<unsigned>(settings.language), &context,
+        [](const void* raw, const wchar_t* key, BOOL fallback) -> BOOL {
+            if (!key)
+                return fallback;
+            const auto& [values, id] = *static_cast<const Options*>(raw);
+            return values.PluginOption(id, key, fallback != FALSE);
+        } };
+    try
+    {
+        if (module->background)
+            module->background(&options, visible);
+        else
+            module->header->configure(&options);
+    }
+    catch (...) { SuspendHeader(); }
+}
+
+void PluginHost::SuspendHeader()
+{
+    const auto* module = configuredHeader_;
+    configuredHeader_ = nullptr;
+    visibleHeader_ = nullptr;
+    if (!module)
+        return;
+    try
+    {
+        if (module->background)
+            module->background(nullptr, FALSE);
+        else
+            module->header->configure(nullptr);
+    }
+    catch (...) {}
+}
+
+UINT PluginHost::ReadHeader(HeaderFrame& frame) const
+{
+    frame = {};
+    if (!visibleHeader_)
+        return 0;
+    try
+    {
+        const auto delay = visibleHeader_->read(&frame);
+        for (auto& row : frame.rows)
+        {
+            row.label[std::size(row.label) - 1] = L'\0';
+            row.value[std::size(row.value) - 1] = L'\0';
+            row.progress = std::clamp(row.progress, -1, 100);
+        }
+        return delay ? std::clamp(delay, 100u, 60000u) : 0;
+    }
+    catch (...) { frame = {}; return 0; }
 }
 
 std::vector<PluginInfo> PluginHost::List() const
@@ -86,7 +189,7 @@ std::vector<PluginInfo> PluginHost::List() const
     {
         const auto& info = *module.descriptor;
         PluginInfo item{ info.id, {}, info.version, info.author, info.date,
-            info.credentialLabel ? info.credentialLabel : L"", info.prefix };
+            info.credentialLabel ? info.credentialLabel : L"", info.prefix, module.header != nullptr, info.query != nullptr };
         for (std::size_t i = 0; i < item.names.size(); ++i)
             item.names[i] = info.name[i] ? info.name[i] : info.name[0];
         output.push_back(std::move(item));
@@ -102,7 +205,7 @@ const PluginDescriptor* PluginHost::Match(std::wstring_view& text, const Setting
     {
         const auto* info = module.descriptor;
         const auto prefix = settings.PluginPrefix(info->id, info->prefix);
-        if (prefix.empty() || prefix.size() < length || prefix.size() > text.size() || !settings.PluginEnabled(info->id))
+        if (!info->query || prefix.empty() || prefix.size() < length || prefix.size() > text.size() || !settings.PluginEnabled(info->id))
             continue;
         if (CompareStringOrdinal(prefix.data(), static_cast<int>(prefix.size()), text.data(),
                 static_cast<int>(prefix.size()), TRUE) == CSTR_EQUAL)
@@ -126,7 +229,7 @@ PluginResults PluginHost::Query(const PluginDescriptor* selected, bool explicitQ
         const auto* plugin = module.descriptor;
         if (stop.stop_requested())
             break;
-        if ((explicitQuery ? plugin != selected : !settings.PluginPrefix(plugin->id, plugin->prefix).empty()) ||
+        if (!plugin->query || (explicitQuery ? plugin != selected : !settings.PluginPrefix(plugin->id, plugin->prefix).empty()) ||
             !settings.PluginEnabled(plugin->id))
             continue;
         QueryContext context{ results, plugin, stop, settings.showIcons };
