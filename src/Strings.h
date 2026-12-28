@@ -215,6 +215,11 @@ inline constexpr Text settingsCount{ L"{0} settings", L"{0} 项设置", L"{0} �
 inline constexpr Text clearSearch{ L"Clear search", L"清除搜索", L"清除搜尋" };
 inline constexpr Text statusDisplay{ L"Right side of search bar", L"搜索栏右侧显示", L"搜尋列右側顯示", L"検索バー右側の表示", L"검색창 오른쪽 표시" };
 inline constexpr Text headerStatusMode{ L"Display mode", L"显示模式", L"顯示模式", L"表示モード", L"표시 모드" };
+inline constexpr Text pluginCategoryLaunch{ L"Application launch", L"应用启动", L"應用程式啟動" };
+inline constexpr Text pluginCategoryTools{ L"Search and tools", L"搜索与工具", L"搜尋與工具" };
+inline constexpr Text pluginCategoryWeb{ L"Web and services", L"网页与服务", L"網頁與服務" };
+inline constexpr Text pluginCategoryInterface{ L"Interface extensions", L"界面扩展", L"介面擴充" };
+inline constexpr Text pluginCategoryOther{ L"Other plugins", L"其他插件", L"其他外掛程式" };
 inline constexpr Text primaryMetric{ L"First metric", L"第一行指标", L"第一列指標" };
 inline constexpr Text secondaryMetric{ L"Second metric", L"第二行指标", L"第二列指標" };
 inline constexpr Text metricNone{ L"Hide row", L"隐藏这一行", L"隱藏這一列" };

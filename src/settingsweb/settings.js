@@ -760,7 +760,7 @@
         }
         if (!selectedPlugin || !pluginById(selectedPlugin)) selectedPlugin = plugins[0].id;
         const selected = pluginById(selectedPlugin);
-        const items = plugins.map(plugin => {
+        const item = plugin => {
             const enabled = pluginEnabled(plugin);
             return '<button type="button" class="plugin-item' + (plugin.id === selectedPlugin ? ' selected' : '') +
                 '" data-plugin-select="' + escapeHtml(plugin.id) + '" role="option" aria-selected="' +
@@ -769,6 +769,17 @@
                 '<span class="plugin-description">' + escapeHtml(pluginDescription(plugin)) + '</span>' +
                 '<span class="plugin-meta">v' + escapeHtml(plugin.version || '') + ' · ' + escapeHtml(plugin.author || '') + '</span></span>' +
                 (enabled ? '' : '<span class="plugin-badge">' + escapeHtml(t('pluginOff')) + '</span>') + '</button>';
+        };
+        const groups = [
+            ['launch', 'pluginCategoryLaunch'], ['tools', 'pluginCategoryTools'],
+            ['web', 'pluginCategoryWeb'], ['interface', 'pluginCategoryInterface'], ['other', 'pluginCategoryOther']
+        ];
+        const items = groups.map(([category, key]) => {
+            const entries = plugins.filter(plugin => (plugin.category || 'other') === category);
+            if (!entries.length) return '';
+            return '<div role="group" aria-labelledby="plugin-category-' + category + '">' +
+                '<div class="plugin-category" id="plugin-category-' + category + '">' + escapeHtml(t(key)) +
+                '</div>' + entries.map(item).join('') + '</div>';
         }).join('');
         main.innerHTML = '<div class="plugins-page' + (animate ? ' page-enter' : '') + '">' +
             '<div class="plugins-header"><h1 class="page-title">' + escapeHtml(t('plugins')) + '</h1>' +

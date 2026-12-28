@@ -3,6 +3,7 @@
 #include "ThemedScrollbar.h"
 #include "SettingsMotion.h"
 #include "PluginIdentifier.h"
+#include "PluginCatalog.h"
 #include <windowsx.h>
 #include "Drawing.h"
 #include "resource.h"
@@ -369,7 +370,16 @@ Settings LoadSettings()
     if (folder.empty())
         return settings;
     const auto file = folder / L"Settings.ini";
-    settings.useMyMemory = GetPrivateProfileIntW(L"Launcher", L"UseMyMemory", 0, file.c_str()) != 0;
+    // An existing profile keeps its previous behavior, including an empty DisabledPlugins list.
+    std::error_code profileError;
+    const bool freshProfile = !std::filesystem::exists(file, profileError) && !profileError;
+    if (freshProfile)
+    {
+        for (const auto& plugin : bundledPlugins)
+            if (!plugin.enabledByDefault)
+                settings.disabledPlugins.emplace_back(plugin.id);
+    }
+    settings.useMyMemory = GetPrivateProfileIntW(L"Launcher", L"UseMyMemory", freshProfile ? 1 : 0, file.c_str()) != 0;
     settings.animations = GetPrivateProfileIntW(L"Launcher", L"Animations", 1, file.c_str()) != 0;
     const auto provider = ReadValue(file, L"Launcher", L"HeaderProvider", L"!");
     if (provider != L"!")
@@ -1858,12 +1868,12 @@ INT_PTR CALLBACK SettingsDialog(HWND dialog, UINT message, WPARAM wparam, LPARAM
             state.settings.animations, state.settings.uiFontFamily, state.settings.uiFontSize,
             state.settings.headerProvider
         };
-        if (!updated.useMyMemory && updated.PluginCredential(L"translation").empty())
+        const auto translation = std::ranges::find(state.plugins, std::wstring(L"translation"), &PluginInfo::id);
+        if (translation != state.plugins.end() && updated.PluginEnabled(L"translation") &&
+            !updated.useMyMemory && updated.PluginCredential(L"translation").empty())
         {
             SendSetting(dialog, IDC_SETTINGS_NAV, LB_SETCURSEL, 2, 0);
-            const auto translation = std::ranges::find(state.plugins, std::wstring(L"translation"), &PluginInfo::id);
-            if (translation != state.plugins.end())
-                SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, translation - state.plugins.begin(), 0);
+            SendSetting(dialog, IDC_PLUGIN_LIST, LB_SETCURSEL, translation - state.plugins.begin(), 0);
             ShowSettingsPage(dialog, state);
             SetSettingText(dialog, IDC_SETTINGS_ERROR, I18n::enterTranslationKey[state.language]);
             return TRUE;

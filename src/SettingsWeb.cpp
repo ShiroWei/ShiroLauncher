@@ -1,5 +1,6 @@
 #include "Settings.h"
 #include "PluginIdentifier.h"
+#include "PluginCatalog.h"
 #include "resource.h"
 
 #include <windows.h>
@@ -249,6 +250,11 @@ const TextEntry settingsTexts[]{
     { L"fonts", &I18n::fonts },
     { L"fontsIntro", &I18n::fontsIntro },
     { L"plugins", &I18n::plugins },
+    { L"pluginCategoryLaunch", &I18n::pluginCategoryLaunch },
+    { L"pluginCategoryTools", &I18n::pluginCategoryTools },
+    { L"pluginCategoryWeb", &I18n::pluginCategoryWeb },
+    { L"pluginCategoryInterface", &I18n::pluginCategoryInterface },
+    { L"pluginCategoryOther", &I18n::pluginCategoryOther },
     { L"pluginIntro", &I18n::pluginIntro },
     { L"pluginAppsDescription", &I18n::pluginAppsDescription },
     { L"pluginPackagedDescription", &I18n::pluginPackagedDescription },
@@ -531,6 +537,7 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
         {
             JsonObject object;
             object.SetNamedValue(H(L"id"), JsString(plugin.id));
+            object.SetNamedValue(H(L"category"), JsString(PluginCategory(plugin.id)));
             object.SetNamedValue(H(L"version"), JsString(plugin.version));
             object.SetNamedValue(H(L"author"), JsString(plugin.author));
             object.SetNamedValue(H(L"date"), JsString(plugin.date));
@@ -792,7 +799,8 @@ struct WebSettingsState : std::enable_shared_from_this<WebSettingsState>
         const bool translationPresent = std::ranges::any_of(plugins, [](const PluginInfo& plugin) {
             return plugin.id == L"translation";
         });
-        if (translationPresent && !parsed.useMyMemory && parsed.PluginCredential(L"translation").empty())
+        if (translationPresent && parsed.PluginEnabled(L"translation") &&
+            !parsed.useMyMemory && parsed.PluginCredential(L"translation").empty())
         {
             error = I18n::enterTranslationKey[language];
             return false;
